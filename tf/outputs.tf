@@ -50,3 +50,45 @@ output "api_endpoints" {
     meals        = "${aws_api_gateway_deployment.nutrits_deployment.invoke_url}/meals"
   }
 }
+
+# Frontend infrastructure outputs
+output "s3_bucket_name" {
+  description = "Name of the S3 bucket hosting the frontend"
+  value       = aws_s3_bucket.frontend.bucket
+}
+
+output "s3_bucket_arn" {
+  description = "ARN of the S3 bucket hosting the frontend"
+  value       = aws_s3_bucket.frontend.arn
+}
+
+output "cloudfront_distribution_id" {
+  description = "ID of the CloudFront distribution"
+  value       = aws_cloudfront_distribution.frontend.id
+}
+
+output "cloudfront_distribution_arn" {
+  description = "ARN of the CloudFront distribution"
+  value       = aws_cloudfront_distribution.frontend.arn
+}
+
+output "website_url" {
+  description = "URL of the website"
+  value       = "https://${aws_cloudfront_distribution.frontend.domain_name}"
+}
+
+output "frontend_deploy_access_key_id" {
+  description = "Access key ID for frontend deployment (stored in SSM)"
+  value       = aws_iam_access_key.frontend_deploy.id
+  sensitive   = true
+}
+
+output "deployment_info" {
+  description = "Deployment information"
+  value = {
+    frontend_url    = "https://${aws_cloudfront_distribution.frontend.domain_name}"
+    api_url         = aws_api_gateway_deployment.nutrits_deployment.invoke_url
+    s3_bucket       = aws_s3_bucket.frontend.bucket
+    cloudfront_id   = aws_cloudfront_distribution.frontend.id
+  }
+}

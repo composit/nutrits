@@ -1,0 +1,358 @@
+<template>
+  <div class="meal-form-container">
+    <div class="form-card">
+      <h2 class="form-title">📝 Analyze Your Meal</h2>
+      <p class="form-subtitle">
+        Describe what you ate and get detailed nutritional information powered by AI
+      </p>
+      
+      <form @submit.prevent="analyzeMeal" class="meal-form">
+        <div class="form-group">
+          <label for="meal-description" class="form-label">
+            Meal Description
+          </label>
+          <textarea
+            id="meal-description"
+            v-model="mealDescription"
+            class="form-textarea"
+            placeholder="e.g., Grilled chicken breast with steamed broccoli and quinoa, medium portion"
+            rows="4"
+            required
+            :disabled="isLoading"
+          ></textarea>
+          <div class="form-hint">
+            💡 Be as specific as possible. Include cooking methods, portion sizes, and ingredients for better analysis.
+          </div>
+        </div>
+
+        <button 
+          type="submit" 
+          class="analyze-btn"
+          :disabled="isLoading || !mealDescription.trim()"
+          :class="{ 'loading': isLoading }"
+        >
+          <span v-if="isLoading" class="loading-spinner"></span>
+          {{ isLoading ? 'Analyzing...' : '🔍 Analyze Nutrition' }}
+        </button>
+      </form>
+
+      <!-- Analysis Result -->
+      <div v-if="analysisResult" class="analysis-result">
+        <h3 class="result-title">📊 Nutritional Analysis</h3>
+        
+        <div class="analysis-text">
+          <h4>Analysis</h4>
+          <p>{{ analysisResult.analysis }}</p>
+        </div>
+
+        <div class="nutrition-grid">
+          <div class="nutrition-card">
+            <span class="nutrition-label">Calories</span>
+            <span class="nutrition-value">{{ Math.round(analysisResult.nutrition.calories) }}</span>
+            <span class="nutrition-unit">kcal</span>
+          </div>
+          
+          <div class="nutrition-card">
+            <span class="nutrition-label">Protein</span>
+            <span class="nutrition-value">{{ Math.round(analysisResult.nutrition.protein_g) }}</span>
+            <span class="nutrition-unit">g</span>
+          </div>
+          
+          <div class="nutrition-card">
+            <span class="nutrition-label">Carbs</span>
+            <span class="nutrition-value">{{ Math.round(analysisResult.nutrition.carbohydrates_g) }}</span>
+            <span class="nutrition-unit">g</span>
+          </div>
+          
+          <div class="nutrition-card">
+            <span class="nutrition-label">Fat</span>
+            <span class="nutrition-value">{{ Math.round(analysisResult.nutrition.fat_g) }}</span>
+            <span class="nutrition-unit">g</span>
+          </div>
+          
+          <div class="nutrition-card">
+            <span class="nutrition-label">Fiber</span>
+            <span class="nutrition-value">{{ Math.round(analysisResult.nutrition.fiber_g) }}</span>
+            <span class="nutrition-unit">g</span>
+          </div>
+          
+          <div class="nutrition-card">
+            <span class="nutrition-label">Sodium</span>
+            <span class="nutrition-value">{{ Math.round(analysisResult.nutrition.sodium_mg) }}</span>
+            <span class="nutrition-unit">mg</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Error Message -->
+      <div v-if="error" class="error-message">
+        ⚠️ {{ error }}
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+import { ref } from 'vue'
+import { analyzeMealNutrition } from '../services/api'
+
+export default {
+  name: 'MealForm',
+  emits: ['meal-analyzed'],
+  setup(props, { emit }) {
+    const mealDescription = ref('')
+    const isLoading = ref(false)
+    const analysisResult = ref(null)
+    const error = ref('')
+
+    const analyzeMeal = async () => {
+      if (!mealDescription.value.trim()) return
+
+      isLoading.value = true
+      error.value = ''
+      analysisResult.value = null
+
+      try {
+        const response = await analyzeMealNutrition(mealDescription.value)
+        analysisResult.value = response.data
+        emit('meal-analyzed', response.data)
+        
+        // Clear form after successful analysis
+        setTimeout(() => {
+          mealDescription.value = ''
+          analysisResult.value = null
+        }, 5000)
+        
+      } catch (err) {
+        error.value = err.response?.data?.error || 'Failed to analyze meal. Please try again.'
+        console.error('Analysis error:', err)
+      } finally {
+        isLoading.value = false
+      }
+    }
+
+    return {
+      mealDescription,
+      isLoading,
+      analysisResult,
+      error,
+      analyzeMeal
+    }
+  }
+}
+</script>
+
+<style scoped>
+.meal-form-container {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 2rem;
+}
+
+.form-card {
+  background: rgba(255, 255, 255, 0.95);
+  border-radius: 20px;
+  padding: 2.5rem;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  width: 100%;
+  max-width: 600px;
+}
+
+.form-title {
+  font-size: 2rem;
+  font-weight: bold;
+  color: #333;
+  margin-bottom: 0.5rem;
+  text-align: center;
+}
+
+.form-subtitle {
+  color: #666;
+  text-align: center;
+  margin-bottom: 2rem;
+  line-height: 1.6;
+}
+
+.form-group {
+  margin-bottom: 1.5rem;
+}
+
+.form-label {
+  display: block;
+  font-weight: 600;
+  color: #333;
+  margin-bottom: 0.5rem;
+  font-size: 1.1rem;
+}
+
+.form-textarea {
+  width: 100%;
+  padding: 1rem;
+  border: 2px solid #e1e5e9;
+  border-radius: 12px;
+  font-size: 1rem;
+  font-family: inherit;
+  line-height: 1.5;
+  resize: vertical;
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.form-textarea:focus {
+  outline: none;
+  border-color: #667eea;
+  box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+}
+
+.form-textarea:disabled {
+  background-color: #f8f9fa;
+  cursor: not-allowed;
+}
+
+.form-hint {
+  font-size: 0.875rem;
+  color: #666;
+  margin-top: 0.5rem;
+  font-style: italic;
+}
+
+.analyze-btn {
+  width: 100%;
+  padding: 1rem 2rem;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  border: none;
+  border-radius: 12px;
+  font-size: 1.1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.analyze-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 25px rgba(102, 126, 234, 0.3);
+}
+
+.analyze-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.analyze-btn.loading {
+  opacity: 0.8;
+}
+
+.loading-spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top: 2px solid white;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+.analysis-result {
+  margin-top: 2rem;
+  padding: 1.5rem;
+  background: linear-gradient(135deg, #f8f9ff 0%, #e8f0ff 100%);
+  border-radius: 15px;
+  border: 1px solid #e1e8ff;
+}
+
+.result-title {
+  font-size: 1.5rem;
+  font-weight: bold;
+  color: #333;
+  margin-bottom: 1rem;
+  text-align: center;
+}
+
+.analysis-text {
+  margin-bottom: 1.5rem;
+}
+
+.analysis-text h4 {
+  font-size: 1.1rem;
+  color: #333;
+  margin-bottom: 0.5rem;
+}
+
+.analysis-text p {
+  color: #555;
+  line-height: 1.6;
+}
+
+.nutrition-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 1rem;
+}
+
+.nutrition-card {
+  background: white;
+  padding: 1rem;
+  border-radius: 10px;
+  text-align: center;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+  border: 1px solid rgba(102, 126, 234, 0.1);
+}
+
+.nutrition-label {
+  display: block;
+  font-size: 0.875rem;
+  color: #666;
+  margin-bottom: 0.25rem;
+  font-weight: 500;
+}
+
+.nutrition-value {
+  display: block;
+  font-size: 1.5rem;
+  font-weight: bold;
+  color: #333;
+}
+
+.nutrition-unit {
+  display: block;
+  font-size: 0.75rem;
+  color: #888;
+  margin-top: 0.25rem;
+}
+
+.error-message {
+  margin-top: 1rem;
+  padding: 1rem;
+  background: #fee;
+  border: 1px solid #fcc;
+  border-radius: 8px;
+  color: #c33;
+  text-align: center;
+}
+
+@media (max-width: 768px) {
+  .form-card {
+    margin: 0 1rem;
+    padding: 1.5rem;
+  }
+  
+  .form-title {
+    font-size: 1.5rem;
+  }
+  
+  .nutrition-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+</style>
