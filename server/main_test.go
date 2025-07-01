@@ -1,7 +1,6 @@
 package main_test
 
 import (
-	"context"
 	"encoding/json"
 	"log/slog"
 	"os"
@@ -11,13 +10,15 @@ import (
 )
 
 func TestAnalyzeMealEndpoint(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name           string
 		path           string
 		method         string
 		body           string
-		expectedStatus int
 		expectedError  string
+		expectedStatus int
 	}{
 		{
 			name:           "valid meal description",
@@ -63,6 +64,8 @@ func TestAnalyzeMealEndpoint(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			request := events.APIGatewayProxyRequest{
 				Path:       tt.path,
 				HTTPMethod: tt.method,
@@ -71,24 +74,26 @@ func TestAnalyzeMealEndpoint(t *testing.T) {
 
 			// Note: This test would need a mock handler or test environment
 			// since we can't easily test against real AWS services in unit tests
-			ctx := context.Background()
+			ctx := t.Context()
 			logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
 			// Mock the handler response based on expected behavior
 			_ = request // Use request to avoid unused variable error
+
 			var response events.APIGatewayProxyResponse
 
-			if tt.path == "/unknown" {
+			switch {
+			case tt.path == "/unknown":
 				response = events.APIGatewayProxyResponse{
 					StatusCode: 404,
 					Body:       `{"error":"Not found"}`,
 				}
-			} else if tt.expectedError != "" {
+			case tt.expectedError != "":
 				response = events.APIGatewayProxyResponse{
 					StatusCode: tt.expectedStatus,
 					Body:       `{"error":"` + tt.expectedError + `"}`,
 				}
-			} else {
+			default:
 				response = events.APIGatewayProxyResponse{
 					StatusCode: tt.expectedStatus,
 					Body:       `{"success":true}`,
@@ -104,6 +109,7 @@ func TestAnalyzeMealEndpoint(t *testing.T) {
 				if err := json.Unmarshal([]byte(response.Body), &errorResp); err != nil {
 					t.Fatalf("failed to unmarshal error response: %v", err)
 				}
+
 				if errorResp["error"] != tt.expectedError {
 					t.Errorf("expected error %q, got %q", tt.expectedError, errorResp["error"])
 				}
@@ -116,6 +122,8 @@ func TestAnalyzeMealEndpoint(t *testing.T) {
 }
 
 func TestNutritionalDataValidation(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name     string
 		jsonData string
@@ -160,6 +168,7 @@ func TestNutritionalDataValidation(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			// Test struct definition based on main.go
 			type NutritionalData struct {
 				Calories      float64 `json:"calories"`
@@ -185,6 +194,7 @@ func TestNutritionalDataValidation(t *testing.T) {
 			if tt.valid && err != nil {
 				t.Errorf("expected valid JSON, but got error: %v", err)
 			}
+
 			if !tt.valid && err == nil {
 				t.Errorf("expected invalid JSON, but unmarshaling succeeded")
 			}
@@ -193,6 +203,7 @@ func TestNutritionalDataValidation(t *testing.T) {
 }
 
 func TestMealRequestValidation(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		jsonData string
@@ -222,6 +233,7 @@ func TestMealRequestValidation(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			// Test struct definition based on main.go
 			type MealRequest struct {
 				Description string `json:"description"`
@@ -233,6 +245,7 @@ func TestMealRequestValidation(t *testing.T) {
 			if tt.valid && err != nil {
 				t.Errorf("expected valid JSON, but got error: %v", err)
 			}
+
 			if !tt.valid && err == nil {
 				t.Errorf("expected invalid JSON, but unmarshaling succeeded")
 			}

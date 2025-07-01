@@ -33,10 +33,13 @@ const (
 	MaxTokens = 2000
 	// MealHistoryLimit is the maximum number of meals to return in history.
 	MealHistoryLimit = 20
-	// HTTP status codes
-	StatusOK            = http.StatusOK
-	StatusBadRequest    = http.StatusBadRequest
-	StatusNotFound      = http.StatusNotFound
+	// StatusOK represents HTTP 200 status.
+	StatusOK = http.StatusOK
+	// StatusBadRequest represents HTTP 400 status.
+	StatusBadRequest = http.StatusBadRequest
+	// StatusNotFound represents HTTP 404 status.
+	StatusNotFound = http.StatusNotFound
+	// StatusInternalError represents HTTP 500 status.
 	StatusInternalError = http.StatusInternalServerError
 )
 
@@ -73,18 +76,18 @@ type NutritionalData struct {
 
 // MealAnalysis represents a complete meal analysis with nutrition data.
 type MealAnalysis struct {
-	ID              int             `json:"id"`
-	MealDescription string          `json:"meal_description"`
-	Analysis        string          `json:"analysis"`
 	Nutrition       NutritionalData `json:"nutrition"`
 	Timestamp       time.Time       `json:"timestamp"`
+	MealDescription string          `json:"meal_description"`
+	Analysis        string          `json:"analysis"`
+	ID              int             `json:"id"`
 }
 
 // ClaudeRequest represents a request to Claude AI service.
 type ClaudeRequest struct {
+	Messages         []ClaudeMessage `json:"messages"`
 	AnthropicVersion string          `json:"anthropic_version"`
 	MaxTokens        int             `json:"max_tokens"`
-	Messages         []ClaudeMessage `json:"messages"`
 }
 
 // ClaudeMessage represents a message in a Claude conversation.
@@ -221,6 +224,8 @@ func (h *Handler) handleRequest(ctx context.Context, logger *slog.Logger, reques
 func (h *Handler) analyzeMeal(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
 	var mealReq MealRequest
 	if err := json.Unmarshal([]byte(request.Body), &mealReq); err != nil {
+		logger.Error("Failed to unmarshal request body", "error", err)
+
 		return events.APIGatewayProxyResponse{
 			StatusCode: StatusBadRequest,
 			Body:       jsonString(map[string]string{"error": "Invalid request body"}),
@@ -265,6 +270,7 @@ Make your best estimate based on typical serving sizes and common preparations i
 	response, err := h.invokeClaude(ctx, logger, prompt)
 	if err != nil {
 		logger.Error("Failed to invoke Claude", "error", err)
+
 		return events.APIGatewayProxyResponse{
 			StatusCode: StatusInternalError,
 			Body:       jsonString(map[string]string{"error": "Failed to analyze meal"}),
@@ -311,6 +317,7 @@ Make your best estimate based on typical serving sizes and common preparations i
 	).Scan(&mealID)
 	if err != nil {
 		logger.Error("Failed to save meal analysis", "error", err)
+
 		return events.APIGatewayProxyResponse{
 			StatusCode: StatusInternalError,
 			Body:       jsonString(map[string]string{"error": "Failed to save meal analysis"}),
@@ -374,14 +381,17 @@ func (h *Handler) getMealHistory(_ context.Context, logger *slog.Logger) (events
 			&m.Nutrition.Potassium,
 			&m.Timestamp,
 		)
+
 		if scanErr != nil {
 			continue
 		}
+
 		meals = append(meals, m)
 	}
 
 	if rowsErr := rows.Err(); rowsErr != nil {
 		logger.Error("Error iterating rows", "error", rowsErr)
+
 		return events.APIGatewayProxyResponse{
 			StatusCode: StatusInternalError,
 			Body:       jsonString(map[string]string{"error": "Failed to process meal history"}),
