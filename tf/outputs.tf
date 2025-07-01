@@ -37,3 +37,16 @@ output "public_subnet_ids" {
   description = "IDs of the public subnets"
   value       = aws_subnet.public[*].id
 }
+
+output "api_gateway_url" {
+  description = "Base URL of the API Gateway"
+  value       = "${aws_api_gateway_deployment.nutrits_deployment.invoke_url}"
+}
+
+output "api_endpoints" {
+  description = "API endpoints"
+  value = {
+    analyze_meal = "${aws_api_gateway_deployment.nutrits_deployment.invoke_url}/analyze-meal"
+    meals        = "${aws_api_gateway_deployment.nutrits_deployment.invoke_url}/meals"
+  }
+}

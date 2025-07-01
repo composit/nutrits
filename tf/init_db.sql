@@ -1,6 +1,21 @@
-CREATE TABLE IF NOT EXISTS claude_interactions (
+CREATE TABLE IF NOT EXISTS meals (
     id SERIAL PRIMARY KEY,
-    prompt TEXT NOT NULL,
-    response TEXT NOT NULL,
+    description TEXT NOT NULL,
+    analysis TEXT NOT NULL,
+    calories DECIMAL(10,2),
+    protein_g DECIMAL(10,2),
+    carbohydrates_g DECIMAL(10,2),
+    fat_g DECIMAL(10,2),
+    fiber_g DECIMAL(10,2),
+    sugar_g DECIMAL(10,2),
+    saturated_fat_g DECIMAL(10,2),
+    sodium_mg DECIMAL(10,2),
+    cholesterol_mg DECIMAL(10,2),
+    vitamin_a_mcg DECIMAL(10,2),
+    vitamin_c_mg DECIMAL(10,2),
+    vitamin_d_mcg DECIMAL(10,2),
+    calcium_mg DECIMAL(10,2),
+    iron_mg DECIMAL(10,2),
+    potassium_mg DECIMAL(10,2),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
