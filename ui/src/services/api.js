@@ -1,5 +1,17 @@
 import axios from 'axios'
 
+/**
+ * Generate a UUID v4
+ * @returns {string} UUID string
+ */
+function generateUUID() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+    const r = Math.random() * 16 | 0
+    const v = c === 'x' ? r : (r & 0x3 | 0x8)
+    return v.toString(16)
+  })
+}
+
 // Create axios instance with base configuration
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'https://your-api-gateway-url.amazonaws.com/prod',
@@ -9,10 +21,17 @@ const api = axios.create({
   }
 })
 
-// Request interceptor for logging
+// Request interceptor for correlation ID and logging
 api.interceptors.request.use(
   (config) => {
-    console.log(`API Request: ${config.method?.toUpperCase()} ${config.url}`)
+    // Generate correlation ID for each request
+    const correlationId = generateUUID()
+    config.headers['X-Correlation-ID'] = correlationId
+    
+    // Store correlation ID for response logging
+    config.metadata = { correlationId }
+    
+    console.log(`[${correlationId}] API Request: ${config.method?.toUpperCase()} ${config.url}`)
     return config
   },
   (error) => {
@@ -24,11 +43,13 @@ api.interceptors.request.use(
 // Response interceptor for error handling
 api.interceptors.response.use(
   (response) => {
-    console.log(`API Response: ${response.status} ${response.config.url}`)
+    const correlationId = response.config.metadata?.correlationId || 'unknown'
+    console.log(`[${correlationId}] API Response: ${response.status} ${response.config.url}`)
     return response
   },
   (error) => {
-    console.error('API Response Error:', error.response?.data || error.message)
+    const correlationId = error.config?.metadata?.correlationId || 'unknown'
+    console.error(`[${correlationId}] API Response Error:`, error.response?.data || error.message)
     
     // Handle different error types
     if (error.response?.status === 400) {

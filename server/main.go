@@ -43,6 +43,14 @@ const (
 	StatusInternalError = http.StatusInternalServerError
 )
 
+// Context keys
+type contextKey string
+
+const (
+	// CorrelationIDKey is the context key for correlation ID.
+	CorrelationIDKey contextKey = "correlation_id"
+)
+
 // Handler contains dependencies for the Lambda function.
 type Handler struct {
 	db            *sql.DB
@@ -105,8 +113,11 @@ type ClaudeResponse struct {
 
 // NewHandler creates a new Lambda handler with initialized AWS clients and database connection.
 func NewHandler(ctx context.Context, logger *slog.Logger) (*Handler, error) {
+	logger.Info("Initializing Lambda handler")
+	
 	cfg, err := config.LoadDefaultConfig(ctx)
 	if err != nil {
+		logger.Error("Failed to load AWS SDK config", "error", err)
 		return nil, fmt.Errorf("unable to load SDK config: %w", err)
 	}
 
@@ -119,10 +130,13 @@ func NewHandler(ctx context.Context, logger *slog.Logger) (*Handler, error) {
 		return nil, fmt.Errorf("failed to initialize database: %w", initErr)
 	}
 
+	logger.Info("Lambda handler initialized successfully")
 	return h, nil
 }
 
 func (h *Handler) initDB(ctx context.Context, logger *slog.Logger) error {
+	logger.Info("Initializing database connection")
+	
 	password, err := h.getDBPassword(ctx, logger)
 	if err != nil {
 		return fmt.Errorf("failed to get DB password: %w", err)
@@ -142,10 +156,12 @@ func (h *Handler) initDB(ctx context.Context, logger *slog.Logger) error {
 	}
 
 	if pingErr := db.Ping(); pingErr != nil {
+		logger.Error("Failed to ping database", "error", pingErr)
 		return fmt.Errorf("failed to ping database: %w", pingErr)
 	}
 
 	h.db = db
+	logger.Info("Database connection established successfully")
 
 	return nil
 }
@@ -166,8 +182,9 @@ func (h *Handler) getDBPassword(ctx context.Context, _ *slog.Logger) (string, er
 	return *result.SecretString, nil
 }
 
-func (h *Handler) invokeClaude(ctx context.Context, _ *slog.Logger, prompt string) (string, error) {
+func (h *Handler) invokeClaude(ctx context.Context, logger *slog.Logger, prompt string) (string, error) {
 	modelID := os.Getenv("BEDROCK_MODEL_ID")
+	logger.Info("Invoking Bedrock model", "model_id", modelID)
 
 	request := ClaudeRequest{
 		AnthropicVersion: "bedrock-2023-05-31",
@@ -197,23 +214,42 @@ func (h *Handler) invokeClaude(ctx context.Context, _ *slog.Logger, prompt strin
 
 	var response ClaudeResponse
 	if unmarshalErr := json.Unmarshal(resp.Body, &response); unmarshalErr != nil {
+		logger.Error("Failed to unmarshal Bedrock response", "error", unmarshalErr)
 		return "", fmt.Errorf("failed to unmarshal response: %w", unmarshalErr)
 	}
 
 	if len(response.Content) == 0 {
+		logger.Error("Received empty response from Claude")
 		return "", ErrEmptyClaudeResponse
 	}
 
+	logger.Info("Bedrock response received successfully")
 	return response.Content[0].Text, nil
 }
 
 func (h *Handler) handleRequest(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+	// Extract correlation ID from headers
+	correlationID := request.Headers["X-Correlation-ID"]
+	if correlationID == "" {
+		correlationID = request.Headers["x-correlation-id"] // case insensitive fallback
+	}
+	if correlationID == "" {
+		correlationID = "unknown"
+	}
+
+	// Add correlation ID to context and create logger with correlation ID
+	ctx = withCorrelationID(ctx, correlationID)
+	logger = loggerWithCorrelationID(logger, ctx)
+
+	logger.Info("Request received", "path", request.Path, "method", request.HTTPMethod)
+
 	switch request.Path {
 	case "/analyze-meal":
 		return h.analyzeMeal(ctx, logger, request)
 	case "/meals":
 		return h.getMealHistory(ctx, logger)
 	default:
+		logger.Warn("Unknown path requested", "path", request.Path)
 		return events.APIGatewayProxyResponse{
 			StatusCode: StatusNotFound,
 			Body:       jsonString(map[string]string{"error": "Not found"}),
@@ -222,6 +258,8 @@ func (h *Handler) handleRequest(ctx context.Context, logger *slog.Logger, reques
 }
 
 func (h *Handler) analyzeMeal(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+	logger.Info("Starting meal analysis")
+	
 	var mealReq MealRequest
 	if err := json.Unmarshal([]byte(request.Body), &mealReq); err != nil {
 		logger.Error("Failed to unmarshal request body", "error", err)
@@ -233,11 +271,15 @@ func (h *Handler) analyzeMeal(ctx context.Context, logger *slog.Logger, request 
 	}
 
 	if mealReq.Description == "" {
+		logger.Warn("Empty meal description provided")
+		
 		return events.APIGatewayProxyResponse{
 			StatusCode: StatusBadRequest,
 			Body:       jsonString(map[string]string{"error": "Meal description is required"}),
 		}, nil
 	}
+
+	logger.Info("Meal description received", "description_length", len(mealReq.Description))
 
 	prompt := fmt.Sprintf(`Analyze the nutritional content of the following meal: "%s"
 
@@ -267,6 +309,7 @@ Return your response in the following JSON format:
 
 Make your best estimate based on typical serving sizes and common preparations if exact details aren't provided.`, mealReq.Description)
 
+	logger.Info("Invoking Claude for nutrition analysis")
 	response, err := h.invokeClaude(ctx, logger, prompt)
 	if err != nil {
 		logger.Error("Failed to invoke Claude", "error", err)
@@ -276,6 +319,8 @@ Make your best estimate based on typical serving sizes and common preparations i
 			Body:       jsonString(map[string]string{"error": "Failed to analyze meal"}),
 		}, nil
 	}
+	
+	logger.Info("Claude analysis completed successfully")
 
 	var analysisResult struct {
 		Analysis  string          `json:"analysis"`
@@ -290,6 +335,7 @@ Make your best estimate based on typical serving sizes and common preparations i
 		}, nil
 	}
 
+	logger.Info("Saving meal analysis to database")
 	var mealID int
 	err = h.db.QueryRow(`
 		INSERT INTO meals (description, analysis, calories, protein_g, carbohydrates_g, fat_g, 
@@ -324,6 +370,7 @@ Make your best estimate based on typical serving sizes and common preparations i
 		}, nil
 	}
 
+	logger.Info("Meal analysis completed successfully", "meal_id", mealID)
 	return events.APIGatewayProxyResponse{
 		StatusCode: StatusOK,
 		Body: jsonString(map[string]interface{}{
@@ -335,6 +382,8 @@ Make your best estimate based on typical serving sizes and common preparations i
 }
 
 func (h *Handler) getMealHistory(_ context.Context, logger *slog.Logger) (events.APIGatewayProxyResponse, error) {
+	logger.Info("Fetching meal history")
+	
 	rows, err := h.db.Query(`
 		SELECT id, description, analysis, calories, protein_g, carbohydrates_g, fat_g, 
 			fiber_g, sugar_g, saturated_fat_g, sodium_mg, cholesterol_mg, vitamin_a_mcg, 
@@ -398,6 +447,7 @@ func (h *Handler) getMealHistory(_ context.Context, logger *slog.Logger) (events
 		}, nil
 	}
 
+	logger.Info("Meal history retrieved successfully", "count", len(meals))
 	return events.APIGatewayProxyResponse{
 		StatusCode: StatusOK,
 		Body:       jsonString(meals),
@@ -414,6 +464,25 @@ func jsonString(v interface{}) string {
 
 func stringPtr(s string) *string {
 	return &s
+}
+
+// withCorrelationID adds correlation ID to context
+func withCorrelationID(ctx context.Context, correlationID string) context.Context {
+	return context.WithValue(ctx, CorrelationIDKey, correlationID)
+}
+
+// getCorrelationID retrieves correlation ID from context
+func getCorrelationID(ctx context.Context) string {
+	if id, ok := ctx.Value(CorrelationIDKey).(string); ok {
+		return id
+	}
+	return "unknown"
+}
+
+// loggerWithCorrelationID creates a logger with correlation ID field
+func loggerWithCorrelationID(logger *slog.Logger, ctx context.Context) *slog.Logger {
+	correlationID := getCorrelationID(ctx)
+	return logger.With("correlation_id", correlationID)
 }
 
 func main() {

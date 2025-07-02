@@ -70,6 +70,9 @@ func TestAnalyzeMealEndpoint(t *testing.T) {
 				Path:       tt.path,
 				HTTPMethod: tt.method,
 				Body:       tt.body,
+				Headers: map[string]string{
+					"X-Correlation-ID": "test-correlation-id",
+				},
 			}
 
 			// Note: This test would need a mock handler or test environment
