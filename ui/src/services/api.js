@@ -68,12 +68,22 @@ api.interceptors.response.use(
 
 /**
  * Analyze meal nutrition using AI
- * @param {string} description - Description of the meal
+ * @param {Object} mealData - Meal data object
+ * @param {string} mealData.description - Description of the meal
+ * @param {string} mealData.eaten_at - ISO timestamp of when the meal was eaten
  * @returns {Promise} - Analysis result with nutrition data
  */
-export const analyzeMealNutrition = (description) => {
+export const analyzeMealNutrition = (mealData) => {
+  // Handle both old string format and new object format for backwards compatibility
+  if (typeof mealData === 'string') {
+    return api.post('/analyze-meal', {
+      description: mealData.trim()
+    })
+  }
+  
   return api.post('/analyze-meal', {
-    description: description.trim()
+    description: mealData.description.trim(),
+    eaten_at: mealData.eaten_at
   })
 }
 

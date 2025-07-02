@@ -10,7 +10,17 @@
       >
         <div class="meal-header">
           <h3 class="meal-description">{{ meal.meal_description }}</h3>
-          <span class="meal-date">{{ formatDate(meal.timestamp) }}</span>
+          <div class="meal-meta">
+            <span class="meal-eaten-at" title="When you ate this meal">
+              🍽️ {{ formatMealTime(meal.eaten_at) }}
+            </span>
+            <span class="meal-date" title="When this was logged">
+              📝 {{ formatDate(meal.timestamp) }}
+            </span>
+            <span class="meal-correlation" v-if="meal.correlation_id" :title="meal.correlation_id">
+              ID: {{ meal.correlation_id.substring(0, 8) }}...
+            </span>
+          </div>
         </div>
         
         <div class="meal-analysis">
@@ -57,9 +67,40 @@ export default {
         minute: '2-digit'
       })
     }
+    
+    const formatMealTime = (timestamp) => {
+      const date = new Date(timestamp)
+      const now = new Date()
+      const diffInHours = (now - date) / (1000 * 60 * 60)
+      
+      // If meal was eaten today, show time only
+      if (date.toDateString() === now.toDateString()) {
+        return date.toLocaleTimeString('en-US', {
+          hour: 'numeric',
+          minute: '2-digit'
+        })
+      }
+      
+      // If meal was eaten yesterday
+      if (diffInHours < 48 && date.getDate() === now.getDate() - 1) {
+        return 'Yesterday ' + date.toLocaleTimeString('en-US', {
+          hour: 'numeric',
+          minute: '2-digit'
+        })
+      }
+      
+      // Otherwise show full date and time
+      return date.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit'
+      })
+    }
 
     return {
-      formatDate
+      formatDate,
+      formatMealTime
     }
   }
 }
@@ -112,10 +153,28 @@ export default {
   line-height: 1.4;
 }
 
+.meal-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
 .meal-date {
   font-size: 0.875rem;
   color: #666;
   font-weight: 500;
+}
+
+.meal-correlation {
+  font-size: 0.75rem;
+  color: #888;
+  font-family: monospace;
+  background: #f0f0f0;
+  padding: 0.2rem 0.5rem;
+  border-radius: 4px;
+  cursor: help;
 }
 
 .meal-analysis {

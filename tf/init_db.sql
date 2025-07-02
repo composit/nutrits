@@ -1,5 +1,6 @@
 CREATE TABLE IF NOT EXISTS meals (
     id SERIAL PRIMARY KEY,
+    correlation_id VARCHAR(36) NOT NULL,
     description TEXT NOT NULL,
     analysis TEXT NOT NULL,
     calories DECIMAL(10,2),
@@ -17,5 +18,15 @@ CREATE TABLE IF NOT EXISTS meals (
     calcium_mg DECIMAL(10,2),
     iron_mg DECIMAL(10,2),
     potassium_mg DECIMAL(10,2),
+    eaten_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Index on correlation_id for faster lookups
+CREATE INDEX idx_meals_correlation_id ON meals(correlation_id);
+
+-- Index on created_at for ordering queries
+CREATE INDEX idx_meals_created_at ON meals(created_at DESC);
+
+-- Index on eaten_at for time-based queries and sorting
+CREATE INDEX idx_meals_eaten_at ON meals(eaten_at DESC);

@@ -60,7 +60,8 @@ type Handler struct {
 
 // MealRequest represents a request to analyze a meal's nutrition.
 type MealRequest struct {
-	Description string `json:"description"`
+	Description string    `json:"description"`
+	EatenAt     time.Time `json:"eaten_at"`
 }
 
 // NutritionalData contains nutritional information for a meal.
@@ -85,9 +86,11 @@ type NutritionalData struct {
 // MealAnalysis represents a complete meal analysis with nutrition data.
 type MealAnalysis struct {
 	Nutrition       NutritionalData `json:"nutrition"`
+	EatenAt         time.Time       `json:"eaten_at"`
 	Timestamp       time.Time       `json:"timestamp"`
 	MealDescription string          `json:"meal_description"`
 	Analysis        string          `json:"analysis"`
+	CorrelationID   string          `json:"correlation_id"`
 	ID              int             `json:"id"`
 }
 
@@ -279,7 +282,15 @@ func (h *Handler) analyzeMeal(ctx context.Context, logger *slog.Logger, request 
 		}, nil
 	}
 
-	logger.Info("Meal description received", "description_length", len(mealReq.Description))
+	// Validate and set eaten_at time
+	if mealReq.EatenAt.IsZero() {
+		mealReq.EatenAt = time.Now()
+		logger.Info("No eaten_at provided, using current time")
+	}
+	
+	logger.Info("Meal description received", 
+		"description_length", len(mealReq.Description),
+		"eaten_at", mealReq.EatenAt.Format(time.RFC3339))
 
 	prompt := fmt.Sprintf(`Analyze the nutritional content of the following meal: "%s"
 
@@ -336,13 +347,16 @@ Make your best estimate based on typical serving sizes and common preparations i
 	}
 
 	logger.Info("Saving meal analysis to database")
+	correlationID := getCorrelationID(ctx)
+	
 	var mealID int
 	err = h.db.QueryRow(`
-		INSERT INTO meals (description, analysis, calories, protein_g, carbohydrates_g, fat_g, 
+		INSERT INTO meals (correlation_id, description, analysis, calories, protein_g, carbohydrates_g, fat_g, 
 			fiber_g, sugar_g, saturated_fat_g, sodium_mg, cholesterol_mg, vitamin_a_mcg, 
-			vitamin_c_mg, vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+			vitamin_c_mg, vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg, eaten_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
 		RETURNING id`,
+		correlationID,
 		mealReq.Description,
 		analysisResult.Analysis,
 		analysisResult.Nutrition.Calories,
@@ -360,6 +374,7 @@ Make your best estimate based on typical serving sizes and common preparations i
 		analysisResult.Nutrition.Calcium,
 		analysisResult.Nutrition.Iron,
 		analysisResult.Nutrition.Potassium,
+		mealReq.EatenAt,
 	).Scan(&mealID)
 	if err != nil {
 		logger.Error("Failed to save meal analysis", "error", err)
@@ -374,9 +389,11 @@ Make your best estimate based on typical serving sizes and common preparations i
 	return events.APIGatewayProxyResponse{
 		StatusCode: StatusOK,
 		Body: jsonString(map[string]interface{}{
-			"id":        mealID,
-			"analysis":  analysisResult.Analysis,
-			"nutrition": analysisResult.Nutrition,
+			"id":             mealID,
+			"correlation_id": correlationID,
+			"eaten_at":       mealReq.EatenAt,
+			"analysis":       analysisResult.Analysis,
+			"nutrition":      analysisResult.Nutrition,
 		}),
 	}, nil
 }
@@ -385,11 +402,11 @@ func (h *Handler) getMealHistory(_ context.Context, logger *slog.Logger) (events
 	logger.Info("Fetching meal history")
 	
 	rows, err := h.db.Query(`
-		SELECT id, description, analysis, calories, protein_g, carbohydrates_g, fat_g, 
+		SELECT id, correlation_id, description, analysis, calories, protein_g, carbohydrates_g, fat_g, 
 			fiber_g, sugar_g, saturated_fat_g, sodium_mg, cholesterol_mg, vitamin_a_mcg, 
-			vitamin_c_mg, vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg, created_at
+			vitamin_c_mg, vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg, eaten_at, created_at
 		FROM meals 
-		ORDER BY created_at DESC 
+		ORDER BY eaten_at DESC 
 		LIMIT $1`, MealHistoryLimit)
 	if err != nil {
 		logger.Error("Failed to query meal history", "error", err)
@@ -411,6 +428,7 @@ func (h *Handler) getMealHistory(_ context.Context, logger *slog.Logger) (events
 		var m MealAnalysis
 		scanErr := rows.Scan(
 			&m.ID,
+			&m.CorrelationID,
 			&m.MealDescription,
 			&m.Analysis,
 			&m.Nutrition.Calories,
@@ -428,6 +446,7 @@ func (h *Handler) getMealHistory(_ context.Context, logger *slog.Logger) (events
 			&m.Nutrition.Calcium,
 			&m.Nutrition.Iron,
 			&m.Nutrition.Potassium,
+			&m.EatenAt,
 			&m.Timestamp,
 		)
 

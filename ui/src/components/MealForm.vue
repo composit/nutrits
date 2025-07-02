@@ -7,21 +7,41 @@
       </p>
       
       <form @submit.prevent="analyzeMeal" class="meal-form">
-        <div class="form-group">
-          <label for="meal-description" class="form-label">
-            Meal Description
-          </label>
-          <textarea
-            id="meal-description"
-            v-model="mealDescription"
-            class="form-textarea"
-            placeholder="e.g., Grilled chicken breast with steamed broccoli and quinoa, medium portion"
-            rows="4"
-            required
-            :disabled="isLoading"
-          ></textarea>
-          <div class="form-hint">
-            💡 Be as specific as possible. Include cooking methods, portion sizes, and ingredients for better analysis.
+        <div class="form-row">
+          <div class="form-group flex-grow">
+            <label for="meal-description" class="form-label">
+              Meal Description
+            </label>
+            <textarea
+              id="meal-description"
+              v-model="mealDescription"
+              class="form-textarea"
+              placeholder="e.g., Grilled chicken breast with steamed broccoli and quinoa, medium portion"
+              rows="4"
+              required
+              :disabled="isLoading"
+            ></textarea>
+            <div class="form-hint">
+              💡 Be as specific as possible. Include cooking methods, portion sizes, and ingredients for better analysis.
+            </div>
+          </div>
+          
+          <div class="form-group datetime-group">
+            <label for="meal-datetime" class="form-label">
+              When did you eat?
+            </label>
+            <input
+              id="meal-datetime"
+              v-model="mealDateTime"
+              type="datetime-local"
+              class="form-datetime"
+              :max="maxDateTime"
+              :disabled="isLoading"
+              required
+            />
+            <div class="form-hint">
+              🕐 Select the date and time
+            </div>
           </div>
         </div>
 
@@ -93,7 +113,7 @@
 </template>
 
 <script>
-import { ref } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { analyzeMealNutrition } from '../services/api'
 
 export default {
@@ -101,9 +121,25 @@ export default {
   emits: ['meal-analyzed'],
   setup(props, { emit }) {
     const mealDescription = ref('')
+    const mealDateTime = ref('')
     const isLoading = ref(false)
     const analysisResult = ref(null)
     const error = ref('')
+    
+    // Get current datetime in local timezone for default and max values
+    const getCurrentDateTime = () => {
+      const now = new Date()
+      now.setMinutes(now.getMinutes() - now.getTimezoneOffset())
+      return now.toISOString().slice(0, 16)
+    }
+    
+    // Set max datetime to current time
+    const maxDateTime = computed(() => getCurrentDateTime())
+    
+    // Initialize datetime to current time
+    onMounted(() => {
+      mealDateTime.value = getCurrentDateTime()
+    })
 
     const analyzeMeal = async () => {
       if (!mealDescription.value.trim()) return
@@ -113,13 +149,20 @@ export default {
       analysisResult.value = null
 
       try {
-        const response = await analyzeMealNutrition(mealDescription.value)
+        // Convert datetime-local value to ISO string
+        const eatenAt = new Date(mealDateTime.value).toISOString()
+        
+        const response = await analyzeMealNutrition({
+          description: mealDescription.value,
+          eaten_at: eatenAt
+        })
         analysisResult.value = response.data
         emit('meal-analyzed', response.data)
         
         // Clear form after successful analysis
         setTimeout(() => {
           mealDescription.value = ''
+          mealDateTime.value = getCurrentDateTime()
           analysisResult.value = null
         }, 5000)
         
@@ -133,6 +176,8 @@ export default {
 
     return {
       mealDescription,
+      mealDateTime,
+      maxDateTime,
       isLoading,
       analysisResult,
       error,
@@ -175,8 +220,24 @@ export default {
   line-height: 1.6;
 }
 
+.form-row {
+  display: flex;
+  gap: 1.5rem;
+  align-items: flex-start;
+  margin-bottom: 1.5rem;
+}
+
 .form-group {
   margin-bottom: 1.5rem;
+}
+
+.flex-grow {
+  flex: 1;
+}
+
+.datetime-group {
+  flex: 0 0 250px;
+  margin-bottom: 0;
 }
 
 .form-label {
@@ -206,6 +267,27 @@ export default {
 }
 
 .form-textarea:disabled {
+  background-color: #f8f9fa;
+  cursor: not-allowed;
+}
+
+.form-datetime {
+  width: 100%;
+  padding: 1rem;
+  border: 2px solid #e1e5e9;
+  border-radius: 12px;
+  font-size: 1rem;
+  font-family: inherit;
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.form-datetime:focus {
+  outline: none;
+  border-color: #667eea;
+  box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+}
+
+.form-datetime:disabled {
   background-color: #f8f9fa;
   cursor: not-allowed;
 }
@@ -349,6 +431,15 @@ export default {
   
   .form-title {
     font-size: 1.5rem;
+  }
+  
+  .form-row {
+    flex-direction: column;
+  }
+  
+  .datetime-group {
+    flex: 1 1 auto;
+    width: 100%;
   }
   
   .nutrition-grid {
