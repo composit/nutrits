@@ -11,7 +11,7 @@
         <div class="container">
           <div class="header-content">
             <div>
-              <h1 class="logo">🥗 NutriTS</h1>
+              <h1 class="logo">🥗 Nutrits</h1>
               <p class="subtitle">AI-Powered Nutrition Analysis</p>
             </div>
             <div class="user-info">
@@ -35,7 +35,7 @@
 
       <footer class="footer">
         <div class="container">
-          <p>&copy; 2024 NutriTS. Powered by AWS Bedrock & Claude AI.</p>
+          <p>&copy; 2024 Nutrits. Powered by AWS Bedrock & Claude AI.</p>
         </div>
       </footer>
     </div>

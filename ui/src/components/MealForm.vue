@@ -60,12 +60,18 @@
       <div v-if="analysisResult" class="analysis-result">
         <h3 class="result-title">📊 Nutritional Analysis</h3>
         
+        <!-- Claude's Message (if present) -->
+        <div v-if="analysisResult.claude_message" class="claude-message">
+          <h4>🤖 Claude's Message</h4>
+          <p>{{ analysisResult.claude_message }}</p>
+        </div>
+        
         <div class="analysis-text">
           <h4>Analysis</h4>
           <p>{{ analysisResult.analysis }}</p>
         </div>
 
-        <div class="nutrition-grid">
+        <div v-if="analysisResult.nutrition" class="nutrition-grid">
           <div class="nutrition-card">
             <span class="nutrition-label">Calories</span>
             <span class="nutrition-value">{{ Math.round(analysisResult.nutrition.calories) }}</span>
@@ -167,7 +173,16 @@ export default {
         }, 5000)
         
       } catch (err) {
-        error.value = err.response?.data?.error || 'Failed to analyze meal. Please try again.'
+        // Check if Claude returned a message without structured data
+        if (err.response?.data?.claude_message) {
+          analysisResult.value = {
+            claude_message: err.response.data.claude_message,
+            analysis: "Claude was unable to provide structured nutritional data for this input.",
+            nutrition: null
+          }
+        } else {
+          error.value = err.response?.data?.error || 'Failed to analyze meal. Please try again.'
+        }
         console.error('Analysis error:', err)
       } finally {
         isLoading.value = false
@@ -359,6 +374,26 @@ export default {
   color: #333;
   margin-bottom: 1rem;
   text-align: center;
+}
+
+.claude-message {
+  margin-bottom: 1.5rem;
+  padding: 1rem;
+  background: linear-gradient(135deg, #fff5e6 0%, #ffe6cc 100%);
+  border-radius: 10px;
+  border: 1px solid #ffd199;
+}
+
+.claude-message h4 {
+  font-size: 1.1rem;
+  color: #b8860b;
+  margin-bottom: 0.5rem;
+}
+
+.claude-message p {
+  color: #996633;
+  line-height: 1.6;
+  margin: 0;
 }
 
 .analysis-text {

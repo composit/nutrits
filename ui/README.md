@@ -1,6 +1,6 @@
-# NutriTS Frontend
+# Nutrits Frontend
 
-A Vue.js frontend for the NutriTS nutrition tracking application. Built with Vue 3, Vite, and modern JavaScript features.
+A Vue.js frontend for the Nutrits nutrition tracking application. Built with Vue 3, Vite, and modern JavaScript features.
 
 ## Features
 

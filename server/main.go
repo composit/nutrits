@@ -564,14 +564,39 @@ Make your best estimate based on typical serving sizes and common preparations i
 	}
 	
 	logger.Info("Claude analysis completed successfully")
+	logger.Info("Full Claude response", "response", response)
 
 	var analysisResult struct {
 		Analysis  string          `json:"analysis"`
 		Nutrition NutritionalData `json:"nutrition"`
 	}
 
-	if unmarshalErr := json.Unmarshal([]byte(response), &analysisResult); unmarshalErr != nil {
-		logger.Error("Failed to parse nutritional data", "error", unmarshalErr, "response", response)
+	// Extract JSON from Claude's response (it might include explanatory text before the JSON)
+	jsonResponse := extractJSON(response)
+	nonJSONText := extractNonJSON(response, jsonResponse)
+	
+	if jsonResponse == "" {
+		logger.Error("No JSON found in Claude response", "response", response)
+		return events.APIGatewayProxyResponse{
+			StatusCode: StatusOK,
+			Headers: map[string]string{
+				"Access-Control-Allow-Origin": "*",
+				"Content-Type":                "application/json",
+			},
+			Body: jsonString(map[string]interface{}{
+				"error": "Claude did not return structured data",
+				"claude_message": response,
+			}),
+		}, nil
+	}
+	
+	logger.Info("Extracted JSON from Claude response", "json", jsonResponse)
+	if nonJSONText != "" {
+		logger.Info("Non-JSON text from Claude", "text", nonJSONText)
+	}
+
+	if unmarshalErr := json.Unmarshal([]byte(jsonResponse), &analysisResult); unmarshalErr != nil {
+		logger.Error("Failed to parse nutritional data", "error", unmarshalErr, "response", jsonResponse)
 		return events.APIGatewayProxyResponse{
 			StatusCode: StatusInternalError,
 			Body:       jsonString(map[string]string{"error": "Failed to parse nutritional data"}),
@@ -620,15 +645,27 @@ Make your best estimate based on typical serving sizes and common preparations i
 	}
 
 	logger.Info("Meal analysis completed successfully", "meal_id", mealID)
+	
+	responseBody := map[string]interface{}{
+		"id":             mealID,
+		"correlation_id": correlationID,
+		"eaten_at":       mealReq.EatenAt,
+		"analysis":       analysisResult.Analysis,
+		"nutrition":      analysisResult.Nutrition,
+	}
+	
+	// Include Claude's non-JSON message if present
+	if nonJSONText != "" {
+		responseBody["claude_message"] = nonJSONText
+	}
+	
 	return events.APIGatewayProxyResponse{
 		StatusCode: StatusOK,
-		Body: jsonString(map[string]interface{}{
-			"id":             mealID,
-			"correlation_id": correlationID,
-			"eaten_at":       mealReq.EatenAt,
-			"analysis":       analysisResult.Analysis,
-			"nutrition":      analysisResult.Nutrition,
-		}),
+		Headers: map[string]string{
+			"Access-Control-Allow-Origin": "*",
+			"Content-Type":                "application/json",
+		},
+		Body: jsonString(responseBody),
 	}, nil
 }
 
@@ -815,6 +852,57 @@ func hashPassword(password string) (string, error) {
 func checkPasswordHash(password, hash string) bool {
 	err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password))
 	return err == nil
+}
+
+// extractJSON extracts the first valid JSON object from a string that may contain other text
+func extractJSON(text string) string {
+	// Find the first opening brace
+	start := strings.Index(text, "{")
+	if start == -1 {
+		return ""
+	}
+	
+	// Find the matching closing brace
+	braceCount := 0
+	for i := start; i < len(text); i++ {
+		if text[i] == '{' {
+			braceCount++
+		} else if text[i] == '}' {
+			braceCount--
+			if braceCount == 0 {
+				return text[start : i+1]
+			}
+		}
+	}
+	
+	return ""
+}
+
+// extractNonJSON extracts the non-JSON text from Claude's response
+func extractNonJSON(fullText, jsonPart string) string {
+	if jsonPart == "" {
+		return fullText
+	}
+	
+	// Get text before JSON
+	jsonStart := strings.Index(fullText, jsonPart)
+	if jsonStart == -1 {
+		return ""
+	}
+	
+	beforeJSON := strings.TrimSpace(fullText[:jsonStart])
+	afterJSON := strings.TrimSpace(fullText[jsonStart+len(jsonPart):])
+	
+	// Combine before and after, with a separator if both exist
+	if beforeJSON != "" && afterJSON != "" {
+		return beforeJSON + "\n\n" + afterJSON
+	} else if beforeJSON != "" {
+		return beforeJSON
+	} else if afterJSON != "" {
+		return afterJSON
+	}
+	
+	return ""
 }
 
 func main() {

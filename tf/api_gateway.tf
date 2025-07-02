@@ -131,6 +131,14 @@ resource "aws_api_gateway_deployment" "nutrits_deployment" {
       aws_api_gateway_integration.meals_integration.id,
       aws_api_gateway_integration.register_integration.id,
       aws_api_gateway_integration.login_integration.id,
+      aws_api_gateway_method_response.analyze_meal_post_response.id,
+      aws_api_gateway_method_response.meals_get_response.id,
+      aws_api_gateway_method_response.register_post_response.id,
+      aws_api_gateway_method_response.login_post_response.id,
+      aws_api_gateway_integration_response.analyze_meal_post_integration_response.id,
+      aws_api_gateway_integration_response.meals_get_integration_response.id,
+      aws_api_gateway_integration_response.register_post_integration_response.id,
+      aws_api_gateway_integration_response.login_post_integration_response.id,
     ]))
   }
 
@@ -305,7 +313,7 @@ resource "aws_api_gateway_integration_response" "analyze_meal_options_integratio
   status_code = aws_api_gateway_method_response.analyze_meal_options_response.status_code
 
   response_parameters = {
-    "method.response.header.Access-Control-Allow-Headers" = "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token'"
+    "method.response.header.Access-Control-Allow-Headers" = "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Correlation-ID'"
     "method.response.header.Access-Control-Allow-Methods" = "'GET,OPTIONS,POST,PUT'"
     "method.response.header.Access-Control-Allow-Origin"  = "'*'"
   }
@@ -348,4 +356,102 @@ resource "aws_api_gateway_integration_response" "login_options_integration_respo
     "method.response.header.Access-Control-Allow-Methods" = "'OPTIONS,POST'"
     "method.response.header.Access-Control-Allow-Origin"  = "'*'"
   }
+}
+
+# Method responses for actual HTTP methods (for CORS headers)
+resource "aws_api_gateway_method_response" "analyze_meal_post_response" {
+  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
+  resource_id = aws_api_gateway_resource.analyze_meal.id
+  http_method = aws_api_gateway_method.analyze_meal_post.http_method
+  status_code = "200"
+
+  response_parameters = {
+    "method.response.header.Access-Control-Allow-Origin" = true
+  }
+}
+
+resource "aws_api_gateway_method_response" "meals_get_response" {
+  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
+  resource_id = aws_api_gateway_resource.meals.id
+  http_method = aws_api_gateway_method.meals_get.http_method
+  status_code = "200"
+
+  response_parameters = {
+    "method.response.header.Access-Control-Allow-Origin" = true
+  }
+}
+
+resource "aws_api_gateway_method_response" "register_post_response" {
+  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
+  resource_id = aws_api_gateway_resource.register.id
+  http_method = aws_api_gateway_method.register_post.http_method
+  status_code = "200"
+
+  response_parameters = {
+    "method.response.header.Access-Control-Allow-Origin" = true
+  }
+}
+
+resource "aws_api_gateway_method_response" "login_post_response" {
+  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
+  resource_id = aws_api_gateway_resource.login.id
+  http_method = aws_api_gateway_method.login_post.http_method
+  status_code = "200"
+
+  response_parameters = {
+    "method.response.header.Access-Control-Allow-Origin" = true
+  }
+}
+
+# Integration responses for actual HTTP methods (to set CORS headers)
+resource "aws_api_gateway_integration_response" "analyze_meal_post_integration_response" {
+  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
+  resource_id = aws_api_gateway_resource.analyze_meal.id
+  http_method = aws_api_gateway_method.analyze_meal_post.http_method
+  status_code = aws_api_gateway_method_response.analyze_meal_post_response.status_code
+
+  response_parameters = {
+    "method.response.header.Access-Control-Allow-Origin" = "'*'"
+  }
+
+  depends_on = [aws_api_gateway_integration.analyze_meal_integration]
+}
+
+resource "aws_api_gateway_integration_response" "meals_get_integration_response" {
+  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
+  resource_id = aws_api_gateway_resource.meals.id
+  http_method = aws_api_gateway_method.meals_get.http_method
+  status_code = aws_api_gateway_method_response.meals_get_response.status_code
+
+  response_parameters = {
+    "method.response.header.Access-Control-Allow-Origin" = "'*'"
+  }
+
+  depends_on = [aws_api_gateway_integration.meals_integration]
+}
+
+resource "aws_api_gateway_integration_response" "register_post_integration_response" {
+  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
+  resource_id = aws_api_gateway_resource.register.id
+  http_method = aws_api_gateway_method.register_post.http_method
+  status_code = aws_api_gateway_method_response.register_post_response.status_code
+
+  response_parameters = {
+    "method.response.header.Access-Control-Allow-Origin" = "'*'"
+  }
+
+  depends_on = [aws_api_gateway_integration.register_integration]
+}
+
+resource "aws_api_gateway_integration_response" "login_post_integration_response" {
+  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
+  resource_id = aws_api_gateway_resource.login.id
+  http_method = aws_api_gateway_method.login_post.http_method
+  status_code = aws_api_gateway_method_response.login_post_response.status_code
+
+  response_parameters = {
+    "method.response.header.Access-Control-Allow-Origin" = "'*'"
+  }
+
+  depends_on = [aws_api_gateway_integration.login_integration]
 }
