@@ -40,16 +40,16 @@ output "public_subnet_ids" {
 
 output "api_gateway_url" {
   description = "Base URL of the API Gateway"
-  value       = "https://${aws_api_gateway_rest_api.nutrits_api.id}.execute-api.${data.aws_region.current.name}.amazonaws.com/${aws_api_gateway_stage.prod.stage_name}"
+  value       = aws_api_gateway_stage.prod.invoke_url
 }
 
 output "api_endpoints" {
   description = "API endpoints"
   value = {
-    analyze_meal = "https://${aws_api_gateway_rest_api.nutrits_api.id}.execute-api.${data.aws_region.current.name}.amazonaws.com/${aws_api_gateway_stage.prod.stage_name}/analyze-meal"
-    meals        = "https://${aws_api_gateway_rest_api.nutrits_api.id}.execute-api.${data.aws_region.current.name}.amazonaws.com/${aws_api_gateway_stage.prod.stage_name}/meals"
-    register     = "https://${aws_api_gateway_rest_api.nutrits_api.id}.execute-api.${data.aws_region.current.name}.amazonaws.com/${aws_api_gateway_stage.prod.stage_name}/register"
-    login        = "https://${aws_api_gateway_rest_api.nutrits_api.id}.execute-api.${data.aws_region.current.name}.amazonaws.com/${aws_api_gateway_stage.prod.stage_name}/login"
+    analyze_meal = "${aws_api_gateway_stage.prod.invoke_url}/analyze-meal"
+    meals        = "${aws_api_gateway_stage.prod.invoke_url}/meals"
+    register     = "${aws_api_gateway_stage.prod.invoke_url}/register"
+    login        = "${aws_api_gateway_stage.prod.invoke_url}/login"
   }
 }
 
@@ -89,7 +89,7 @@ output "deployment_info" {
   description = "Deployment information"
   value = {
     frontend_url    = "https://${aws_cloudfront_distribution.frontend.domain_name}"
-    api_url         = "https://${aws_api_gateway_rest_api.nutrits_api.id}.execute-api.${data.aws_region.current.name}.amazonaws.com/${aws_api_gateway_stage.prod.stage_name}"
+    api_url         = aws_api_gateway_stage.prod.invoke_url
     s3_bucket       = aws_s3_bucket.frontend.bucket
     cloudfront_id   = aws_cloudfront_distribution.frontend.id
   }

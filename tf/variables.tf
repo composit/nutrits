@@ -10,6 +10,12 @@ variable "project_name" {
   default     = "nutrits"
 }
 
+variable "environment" {
+  description = "Environment name (e.g., dev, staging, prod)"
+  type        = string
+  default     = "prod"
+}
+
 variable "vpc_cidr" {
   description = "CIDR block for VPC"
   type        = string

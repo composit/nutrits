@@ -145,6 +145,8 @@ resource "aws_api_gateway_stage" "prod" {
   stage_name    = "prod"
 
   xray_tracing_enabled = true
+  
+  depends_on = [aws_api_gateway_account.main]
 
   access_log_settings {
     destination_arn = aws_cloudwatch_log_group.api_gateway_logs.arn
@@ -161,6 +163,10 @@ resource "aws_api_gateway_stage" "prod" {
       responseLength = "$context.responseLength"
     })
   }
+}
+
+resource "aws_api_gateway_account" "main" {
+  cloudwatch_role_arn = aws_iam_role.api_gateway_cloudwatch_role.arn
 }
 
 resource "aws_cloudwatch_log_group" "api_gateway_logs" {
