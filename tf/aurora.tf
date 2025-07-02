@@ -3,8 +3,15 @@ resource "aws_secretsmanager_secret" "db_password" {
 }
 
 resource "aws_secretsmanager_secret_version" "db_password" {
-  secret_id     = aws_secretsmanager_secret.db_password.id
-  secret_string = var.db_password
+  secret_id = aws_secretsmanager_secret.db_password.id
+  secret_string = jsonencode({
+    username            = var.db_username
+    password            = var.db_password
+    engine              = "aurora-postgresql"
+    host                = aws_rds_cluster.aurora_cluster.endpoint
+    port                = aws_rds_cluster.aurora_cluster.port
+    dbClusterIdentifier = aws_rds_cluster.aurora_cluster.cluster_identifier
+  })
 }
 
 resource "aws_db_subnet_group" "aurora_subnet_group" {
@@ -30,6 +37,7 @@ resource "aws_rds_cluster" "aurora_cluster" {
   backup_retention_period = 7
   preferred_backup_window = "07:00-09:00"
   skip_final_snapshot     = var.skip_final_snapshot
+  enable_http_endpoint    = true
 
   serverlessv2_scaling_configuration {
     max_capacity = 2

@@ -33,6 +33,8 @@ var (
 	ErrInvalidToken = errors.New("invalid token")
 	// ErrUnauthorized indicates the request lacks valid authentication.
 	ErrUnauthorized = errors.New("unauthorized")
+	// ErrMissingConfig indicates required configuration is missing.
+	ErrMissingConfig = errors.New("missing required configuration")
 )
 
 const (
@@ -94,11 +96,28 @@ type NutritionalData struct {
 
 // User represents a user account.
 type User struct {
-	ID        int       `json:"id"`
-	Email     string    `json:"email"`
-	FirstName string    `json:"first_name"`
-	LastName  string    `json:"last_name"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        int            `json:"id"`
+	Email     string         `json:"email"`
+	FirstName sql.NullString `json:"-"`
+	LastName  sql.NullString `json:"-"`
+	CreatedAt time.Time      `json:"created_at"`
+}
+
+// MarshalJSON implements custom JSON marshaling for User
+func (u User) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		ID        int       `json:"id"`
+		Email     string    `json:"email"`
+		FirstName string    `json:"first_name"`
+		LastName  string    `json:"last_name"`
+		CreatedAt time.Time `json:"created_at"`
+	}{
+		ID:        u.ID,
+		Email:     u.Email,
+		FirstName: u.FirstName.String,
+		LastName:  u.LastName.String,
+		CreatedAt: u.CreatedAt,
+	})
 }
 
 // UserRequest represents a user registration/login request.
@@ -147,9 +166,42 @@ type ClaudeResponse struct {
 	} `json:"content"`
 }
 
+// validateConfig checks that all required environment variables are set.
+func validateConfig(logger *slog.Logger) error {
+	requiredVars := map[string]string{
+		"DB_HOST":         os.Getenv("DB_HOST"),
+		"DB_PORT":         os.Getenv("DB_PORT"),
+		"DB_USER":         os.Getenv("DB_USER"),
+		"DB_NAME":         os.Getenv("DB_NAME"),
+		"DB_SECRET_ARN":   os.Getenv("DB_SECRET_ARN"),
+		"BEDROCK_MODEL_ID": os.Getenv("BEDROCK_MODEL_ID"),
+		"JWT_SECRET":      os.Getenv("JWT_SECRET"),
+	}
+	
+	var missing []string
+	for key, value := range requiredVars {
+		if value == "" {
+			missing = append(missing, key)
+		}
+	}
+	
+	if len(missing) > 0 {
+		logger.Error("Missing required environment variables", "missing_vars", missing)
+		return fmt.Errorf("%w: missing environment variables: %v", ErrMissingConfig, missing)
+	}
+	
+	logger.Info("All required environment variables are set")
+	return nil
+}
+
 // NewHandler creates a new Lambda handler with initialized AWS clients and database connection.
 func NewHandler(ctx context.Context, logger *slog.Logger) (*Handler, error) {
 	logger.Info("Initializing Lambda handler")
+	
+	// Validate configuration first
+	if err := validateConfig(logger); err != nil {
+		return nil, err
+	}
 	
 	cfg, err := config.LoadDefaultConfig(ctx)
 	if err != nil {
@@ -175,8 +227,18 @@ func (h *Handler) initDB(ctx context.Context, logger *slog.Logger) error {
 	
 	password, err := h.getDBPassword(ctx, logger)
 	if err != nil {
+		logger.Error("Failed to retrieve database password", "error", err)
 		return fmt.Errorf("failed to get DB password: %w", err)
 	}
+	
+	logger.Info("Successfully retrieved database password")
+
+	// Log connection details for debugging (without password)
+	logger.Info("Database connection details",
+		"host", os.Getenv("DB_HOST"),
+		"port", os.Getenv("DB_PORT"),
+		"user", os.Getenv("DB_USER"),
+		"dbname", os.Getenv("DB_NAME"))
 
 	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=require",
 		os.Getenv("DB_HOST"),
@@ -202,7 +264,7 @@ func (h *Handler) initDB(ctx context.Context, logger *slog.Logger) error {
 	return nil
 }
 
-func (h *Handler) getDBPassword(ctx context.Context, _ *slog.Logger) (string, error) {
+func (h *Handler) getDBPassword(ctx context.Context, logger *slog.Logger) (string, error) {
 	secretARN := os.Getenv("DB_SECRET_ARN")
 	if secretARN == "" {
 		return "", ErrSecretARNNotSet
@@ -215,7 +277,20 @@ func (h *Handler) getDBPassword(ctx context.Context, _ *slog.Logger) (string, er
 		return "", fmt.Errorf("failed to get secret: %w", err)
 	}
 
-	return *result.SecretString, nil
+	logger.Info("Retrieved secret from Secrets Manager", "version_id", *result.VersionId)
+
+	// Parse JSON secret
+	var secret struct {
+		Password string `json:"password"`
+	}
+	if err := json.Unmarshal([]byte(*result.SecretString), &secret); err != nil {
+		return "", fmt.Errorf("failed to parse secret JSON: %w", err)
+	}
+
+	// Log password length for debugging (never log actual password)
+	logger.Info("Password retrieved from secret", "password_length", len(secret.Password))
+
+	return secret.Password, nil
 }
 
 func (h *Handler) invokeClaude(ctx context.Context, logger *slog.Logger, prompt string) (string, error) {
@@ -412,6 +487,7 @@ func (h *Handler) login(ctx context.Context, logger *slog.Logger, request *event
 	logger.Info("User logged in successfully", "user_id", user.ID, "email", user.Email)
 	return events.APIGatewayProxyResponse{
 		StatusCode: StatusOK,
+		Headers:    corsHeaders(),
 		Body:       jsonString(AuthResponse{Token: token, User: user}),
 	}, nil
 }
@@ -644,6 +720,14 @@ func jsonString(v interface{}) string {
 
 func stringPtr(s string) *string {
 	return &s
+}
+
+func corsHeaders() map[string]string {
+	return map[string]string{
+		"Access-Control-Allow-Origin":  "*",
+		"Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+		"Access-Control-Allow-Headers": "Content-Type, Authorization, X-Correlation-ID",
+	}
 }
 
 // withCorrelationID adds correlation ID to context

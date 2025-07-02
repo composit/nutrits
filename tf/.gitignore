@@ -24,3 +24,4 @@ override.tf.json
 terraform.rc
 
 lambda_function.zip
+output.txt

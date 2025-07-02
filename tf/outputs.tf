@@ -18,6 +18,11 @@ output "aurora_cluster_reader_endpoint" {
   value       = aws_rds_cluster.aurora_cluster.reader_endpoint
 }
 
+output "aurora_cluster_arn" {
+  description = "ARN of the Aurora cluster"
+  value       = aws_rds_cluster.aurora_cluster.arn
+}
+
 output "db_secret_arn" {
   description = "ARN of the database password secret"
   value       = aws_secretsmanager_secret.db_password.arn

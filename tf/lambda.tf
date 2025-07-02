@@ -6,6 +6,7 @@ resource "aws_lambda_function" "bedrock_processor" {
   runtime         = "provided.al2023"
   timeout         = 30
   memory_size     = 512
+  source_code_hash = filebase64sha256("${path.module}/lambda_function.zip")
 
   vpc_config {
     subnet_ids         = aws_subnet.private[*].id
@@ -20,6 +21,7 @@ resource "aws_lambda_function" "bedrock_processor" {
       DB_PORT     = aws_rds_cluster.aurora_cluster.port
       DB_SECRET_ARN = aws_secretsmanager_secret.db_password.arn
       BEDROCK_MODEL_ID = "anthropic.claude-3-sonnet-20240229-v1:0"
+      JWT_SECRET  = var.jwt_secret
     }
   }
 
