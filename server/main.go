@@ -169,27 +169,27 @@ type ClaudeResponse struct {
 // validateConfig checks that all required environment variables are set.
 func validateConfig(logger *slog.Logger) error {
 	requiredVars := map[string]string{
-		"DB_HOST":         os.Getenv("DB_HOST"),
-		"DB_PORT":         os.Getenv("DB_PORT"),
-		"DB_USER":         os.Getenv("DB_USER"),
-		"DB_NAME":         os.Getenv("DB_NAME"),
-		"DB_SECRET_ARN":   os.Getenv("DB_SECRET_ARN"),
+		"DB_HOST":          os.Getenv("DB_HOST"),
+		"DB_PORT":          os.Getenv("DB_PORT"),
+		"DB_USER":          os.Getenv("DB_USER"),
+		"DB_NAME":          os.Getenv("DB_NAME"),
+		"DB_SECRET_ARN":    os.Getenv("DB_SECRET_ARN"),
 		"BEDROCK_MODEL_ID": os.Getenv("BEDROCK_MODEL_ID"),
-		"JWT_SECRET":      os.Getenv("JWT_SECRET"),
+		"JWT_SECRET":       os.Getenv("JWT_SECRET"),
 	}
-	
+
 	var missing []string
 	for key, value := range requiredVars {
 		if value == "" {
 			missing = append(missing, key)
 		}
 	}
-	
+
 	if len(missing) > 0 {
 		logger.Error("Missing required environment variables", "missing_vars", missing)
 		return fmt.Errorf("%w: missing environment variables: %v", ErrMissingConfig, missing)
 	}
-	
+
 	logger.Info("All required environment variables are set")
 	return nil
 }
@@ -197,12 +197,12 @@ func validateConfig(logger *slog.Logger) error {
 // NewHandler creates a new Lambda handler with initialized AWS clients and database connection.
 func NewHandler(ctx context.Context, logger *slog.Logger) (*Handler, error) {
 	logger.Info("Initializing Lambda handler")
-	
+
 	// Validate configuration first
 	if err := validateConfig(logger); err != nil {
 		return nil, err
 	}
-	
+
 	cfg, err := config.LoadDefaultConfig(ctx)
 	if err != nil {
 		logger.Error("Failed to load AWS SDK config", "error", err)
@@ -224,13 +224,13 @@ func NewHandler(ctx context.Context, logger *slog.Logger) (*Handler, error) {
 
 func (h *Handler) initDB(ctx context.Context, logger *slog.Logger) error {
 	logger.Info("Initializing database connection")
-	
+
 	password, err := h.getDBPassword(ctx, logger)
 	if err != nil {
 		logger.Error("Failed to retrieve database password", "error", err)
 		return fmt.Errorf("failed to get DB password: %w", err)
 	}
-	
+
 	logger.Info("Successfully retrieved database password")
 
 	// Log connection details for debugging (without password)
@@ -378,7 +378,7 @@ func (h *Handler) withAuth(ctx context.Context, logger *slog.Logger, request *ev
 	if authHeader == "" {
 		authHeader = request.Headers["authorization"] // case insensitive fallback
 	}
-	
+
 	if authHeader == "" {
 		logger.Warn("Missing authorization header")
 		return events.APIGatewayProxyResponse{
@@ -414,7 +414,7 @@ func (h *Handler) withAuth(ctx context.Context, logger *slog.Logger, request *ev
 
 func (h *Handler) register(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
 	logger.Info("Registration attempt blocked - registration closed")
-	
+
 	return events.APIGatewayProxyResponse{
 		StatusCode: http.StatusForbidden,
 		Body:       jsonString(map[string]string{"error": "Registration is temporarily closed"}),
@@ -494,7 +494,7 @@ func (h *Handler) login(ctx context.Context, logger *slog.Logger, request *event
 
 func (h *Handler) analyzeMeal(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
 	logger.Info("Starting meal analysis")
-	
+
 	var mealReq MealRequest
 	if err := json.Unmarshal([]byte(request.Body), &mealReq); err != nil {
 		logger.Error("Failed to unmarshal request body", "error", err)
@@ -507,7 +507,7 @@ func (h *Handler) analyzeMeal(ctx context.Context, logger *slog.Logger, request 
 
 	if mealReq.Description == "" {
 		logger.Warn("Empty meal description provided")
-		
+
 		return events.APIGatewayProxyResponse{
 			StatusCode: StatusBadRequest,
 			Body:       jsonString(map[string]string{"error": "Meal description is required"}),
@@ -519,8 +519,8 @@ func (h *Handler) analyzeMeal(ctx context.Context, logger *slog.Logger, request 
 		mealReq.EatenAt = time.Now()
 		logger.Info("No eaten_at provided, using current time")
 	}
-	
-	logger.Info("Meal description received", 
+
+	logger.Info("Meal description received",
 		"description_length", len(mealReq.Description),
 		"eaten_at", mealReq.EatenAt.Format(time.RFC3339))
 
@@ -562,7 +562,7 @@ Make your best estimate based on typical serving sizes and common preparations i
 			Body:       jsonString(map[string]string{"error": "Failed to analyze meal"}),
 		}, nil
 	}
-	
+
 	logger.Info("Claude analysis completed successfully")
 	logger.Info("Full Claude response", "response", response)
 
@@ -574,7 +574,7 @@ Make your best estimate based on typical serving sizes and common preparations i
 	// Extract JSON from Claude's response (it might include explanatory text before the JSON)
 	jsonResponse := extractJSON(response)
 	nonJSONText := extractNonJSON(response, jsonResponse)
-	
+
 	if jsonResponse == "" {
 		logger.Error("No JSON found in Claude response", "response", response)
 		return events.APIGatewayProxyResponse{
@@ -584,12 +584,12 @@ Make your best estimate based on typical serving sizes and common preparations i
 				"Content-Type":                "application/json",
 			},
 			Body: jsonString(map[string]interface{}{
-				"error": "Claude did not return structured data",
+				"error":          "Claude did not return structured data",
 				"claude_message": response,
 			}),
 		}, nil
 	}
-	
+
 	logger.Info("Extracted JSON from Claude response", "json", jsonResponse)
 	if nonJSONText != "" {
 		logger.Info("Non-JSON text from Claude", "text", nonJSONText)
@@ -606,7 +606,7 @@ Make your best estimate based on typical serving sizes and common preparations i
 	logger.Info("Saving meal analysis to database")
 	correlationID := getCorrelationID(ctx)
 	userID := getUserID(ctx)
-	
+
 	var mealID int
 	err = h.db.QueryRow(`
 		INSERT INTO meals (user_id, correlation_id, description, analysis, calories, protein_g, carbohydrates_g, fat_g, 
@@ -645,7 +645,7 @@ Make your best estimate based on typical serving sizes and common preparations i
 	}
 
 	logger.Info("Meal analysis completed successfully", "meal_id", mealID)
-	
+
 	responseBody := map[string]interface{}{
 		"id":             mealID,
 		"correlation_id": correlationID,
@@ -653,12 +653,12 @@ Make your best estimate based on typical serving sizes and common preparations i
 		"analysis":       analysisResult.Analysis,
 		"nutrition":      analysisResult.Nutrition,
 	}
-	
+
 	// Include Claude's non-JSON message if present
 	if nonJSONText != "" {
 		responseBody["claude_message"] = nonJSONText
 	}
-	
+
 	return events.APIGatewayProxyResponse{
 		StatusCode: StatusOK,
 		Headers: map[string]string{
@@ -672,7 +672,7 @@ Make your best estimate based on typical serving sizes and common preparations i
 func (h *Handler) getMealHistory(ctx context.Context, logger *slog.Logger, _ *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
 	logger.Info("Fetching meal history")
 	userID := getUserID(ctx)
-	
+
 	rows, err := h.db.Query(`
 		SELECT id, user_id, correlation_id, description, analysis, calories, protein_g, carbohydrates_g, fat_g, 
 			fiber_g, sugar_g, saturated_fat_g, sodium_mg, cholesterol_mg, vitamin_a_mcg, 
@@ -861,7 +861,7 @@ func extractJSON(text string) string {
 	if start == -1 {
 		return ""
 	}
-	
+
 	// Find the matching closing brace
 	braceCount := 0
 	for i := start; i < len(text); i++ {
@@ -874,7 +874,7 @@ func extractJSON(text string) string {
 			}
 		}
 	}
-	
+
 	return ""
 }
 
@@ -883,16 +883,16 @@ func extractNonJSON(fullText, jsonPart string) string {
 	if jsonPart == "" {
 		return fullText
 	}
-	
+
 	// Get text before JSON
 	jsonStart := strings.Index(fullText, jsonPart)
 	if jsonStart == -1 {
 		return ""
 	}
-	
+
 	beforeJSON := strings.TrimSpace(fullText[:jsonStart])
 	afterJSON := strings.TrimSpace(fullText[jsonStart+len(jsonPart):])
-	
+
 	// Combine before and after, with a separator if both exist
 	if beforeJSON != "" && afterJSON != "" {
 		return beforeJSON + "\n\n" + afterJSON
@@ -901,7 +901,7 @@ func extractNonJSON(fullText, jsonPart string) string {
 	} else if afterJSON != "" {
 		return afterJSON
 	}
-	
+
 	return ""
 }
 
