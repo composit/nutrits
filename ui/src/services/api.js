@@ -21,12 +21,18 @@ const api = axios.create({
   }
 })
 
-// Request interceptor for correlation ID and logging
+// Request interceptor for correlation ID, auth token, and logging
 api.interceptors.request.use(
   (config) => {
     // Generate correlation ID for each request
     const correlationId = generateUUID()
     config.headers['X-Correlation-ID'] = correlationId
+    
+    // Add auth token if available
+    const token = localStorage.getItem('auth_token')
+    if (token) {
+      config.headers['Authorization'] = `Bearer ${token}`
+    }
     
     // Store correlation ID for response logging
     config.metadata = { correlationId }
@@ -93,6 +99,30 @@ export const analyzeMealNutrition = (mealData) => {
  */
 export const fetchMealHistory = () => {
   return api.get('/meals')
+}
+
+/**
+ * Register a new user
+ * @param {Object} userData - User registration data
+ * @param {string} userData.email - User email
+ * @param {string} userData.password - User password
+ * @param {string} userData.first_name - User first name (optional)
+ * @param {string} userData.last_name - User last name (optional)
+ * @returns {Promise} - Registration result with token and user data
+ */
+export const registerUser = (userData) => {
+  return api.post('/register', userData)
+}
+
+/**
+ * Login user
+ * @param {Object} credentials - Login credentials
+ * @param {string} credentials.email - User email
+ * @param {string} credentials.password - User password
+ * @returns {Promise} - Login result with token and user data
+ */
+export const loginUser = (credentials) => {
+  return api.post('/login', credentials)
 }
 
 /**

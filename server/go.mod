@@ -24,4 +24,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.21.7 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sts v1.26.7 // indirect
 	github.com/aws/smithy-go v1.20.1 // indirect
+	github.com/golang-jwt/jwt/v5 v5.2.2 // indirect
+	golang.org/x/crypto v0.39.0 // indirect
 )

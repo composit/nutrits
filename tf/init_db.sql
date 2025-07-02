@@ -1,5 +1,17 @@
+-- Users table for authentication
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    first_name VARCHAR(100),
+    last_name VARCHAR(100),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS meals (
     id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     correlation_id VARCHAR(36) NOT NULL,
     description TEXT NOT NULL,
     analysis TEXT NOT NULL,
@@ -22,11 +34,11 @@ CREATE TABLE IF NOT EXISTS meals (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- Index on correlation_id for faster lookups
+-- Indexes for users table
+CREATE INDEX idx_users_email ON users(email);
+
+-- Indexes for meals table
+CREATE INDEX idx_meals_user_id ON meals(user_id);
 CREATE INDEX idx_meals_correlation_id ON meals(correlation_id);
-
--- Index on created_at for ordering queries
-CREATE INDEX idx_meals_created_at ON meals(created_at DESC);
-
--- Index on eaten_at for time-based queries and sorting
-CREATE INDEX idx_meals_eaten_at ON meals(eaten_at DESC);
+CREATE INDEX idx_meals_user_created_at ON meals(user_id, created_at DESC);
+CREATE INDEX idx_meals_user_eaten_at ON meals(user_id, eaten_at DESC);

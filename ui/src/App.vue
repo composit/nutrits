@@ -1,40 +1,64 @@
 <template>
   <div id="app">
-    <header class="header">
-      <div class="container">
-        <h1 class="logo">🥗 NutriTS</h1>
-        <p class="subtitle">AI-Powered Nutrition Analysis</p>
-      </div>
-    </header>
+    <!-- Authentication Screen -->
+    <div v-if="!isAuthenticated" class="auth-screen">
+      <LoginForm @login-success="handleLoginSuccess" />
+    </div>
 
-    <main class="main">
-      <div class="container">
-        <MealForm />
-        <MealHistory v-if="meals.length > 0" :meals="meals" />
-      </div>
-    </main>
+    <!-- Main App (authenticated users only) -->
+    <div v-else class="app-screen">
+      <header class="header">
+        <div class="container">
+          <div class="header-content">
+            <div>
+              <h1 class="logo">🥗 NutriTS</h1>
+              <p class="subtitle">AI-Powered Nutrition Analysis</p>
+            </div>
+            <div class="user-info">
+              <span class="welcome-text">
+                Welcome, {{ user?.first_name || user?.email }}!
+              </span>
+              <button @click="handleLogout" class="logout-button">
+                🚪 Sign Out
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
 
-    <footer class="footer">
-      <div class="container">
-        <p>&copy; 2024 NutriTS. Powered by AWS Bedrock & Claude AI.</p>
-      </div>
-    </footer>
+      <main class="main">
+        <div class="container">
+          <MealForm @meal-analyzed="handleMealAnalyzed" />
+          <MealHistory v-if="meals.length > 0" :meals="meals" />
+        </div>
+      </main>
+
+      <footer class="footer">
+        <div class="container">
+          <p>&copy; 2024 NutriTS. Powered by AWS Bedrock & Claude AI.</p>
+        </div>
+      </footer>
+    </div>
   </div>
 </template>
 
 <script>
 import MealForm from './components/MealForm.vue'
 import MealHistory from './components/MealHistory.vue'
+import LoginForm from './components/LoginForm.vue'
 import { ref, onMounted } from 'vue'
 import { fetchMealHistory } from './services/api'
+import { useAuth } from './stores/auth'
 
 export default {
   name: 'App',
   components: {
     MealForm,
-    MealHistory
+    MealHistory,
+    LoginForm
   },
   setup() {
+    const { isAuthenticated, user, logout, loadAuth } = useAuth()
     const meals = ref([])
 
     const loadMealHistory = async () => {
@@ -43,6 +67,10 @@ export default {
         meals.value = response.data || []
       } catch (error) {
         console.error('Failed to load meal history:', error)
+        // If we get a 401, the token is likely expired
+        if (error.response?.status === 401) {
+          handleLogout()
+        }
       }
     }
 
@@ -50,13 +78,33 @@ export default {
       meals.value.unshift(newMeal)
     }
 
-    onMounted(() => {
+    const handleLoginSuccess = () => {
+      // Load meal history after successful login
       loadMealHistory()
+    }
+
+    const handleLogout = () => {
+      logout()
+      meals.value = []
+    }
+
+    onMounted(() => {
+      // Load auth state from localStorage
+      loadAuth()
+      
+      // If already authenticated, load meal history
+      if (isAuthenticated.value) {
+        loadMealHistory()
+      }
     })
 
     return {
+      isAuthenticated,
+      user,
       meals,
-      handleMealAnalyzed
+      handleMealAnalyzed,
+      handleLoginSuccess,
+      handleLogout
     }
   }
 }
@@ -69,12 +117,30 @@ export default {
   padding: 0 20px;
 }
 
+.auth-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.app-screen {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
 .header {
   background: rgba(255, 255, 255, 0.1);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid rgba(255, 255, 255, 0.2);
   padding: 2rem 0;
-  text-align: center;
+}
+
+.header-content {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }
 
 .logo {
@@ -89,6 +155,33 @@ export default {
   font-size: 1.2rem;
   color: rgba(255, 255, 255, 0.9);
   font-weight: 300;
+}
+
+.user-info {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.welcome-text {
+  color: rgba(255, 255, 255, 0.9);
+  font-weight: 500;
+}
+
+.logout-button {
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: white;
+  padding: 0.5rem 1rem;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 500;
+  transition: all 0.3s ease;
+}
+
+.logout-button:hover {
+  background: rgba(255, 255, 255, 0.3);
+  transform: translateY(-1px);
 }
 
 .main {
@@ -108,5 +201,22 @@ export default {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+}
+
+@media (max-width: 768px) {
+  .header-content {
+    flex-direction: column;
+    gap: 1rem;
+    text-align: center;
+  }
+  
+  .logo {
+    font-size: 2rem;
+  }
+  
+  .user-info {
+    flex-direction: column;
+    gap: 0.5rem;
+  }
 }
 </style>

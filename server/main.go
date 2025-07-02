@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-lambda-go/events"
@@ -17,6 +18,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
+	"github.com/golang-jwt/jwt/v5"
+	"golang.org/x/crypto/bcrypt"
 
 	_ "github.com/lib/pq"
 )
@@ -26,6 +29,10 @@ var (
 	ErrSecretARNNotSet = errors.New("DB_SECRET_ARN not set")
 	// ErrEmptyClaudeResponse indicates Claude returned an empty response.
 	ErrEmptyClaudeResponse = errors.New("empty response from Claude")
+	// ErrInvalidToken indicates the JWT token is invalid.
+	ErrInvalidToken = errors.New("invalid token")
+	// ErrUnauthorized indicates the request lacks valid authentication.
+	ErrUnauthorized = errors.New("unauthorized")
 )
 
 const (
@@ -49,6 +56,8 @@ type contextKey string
 const (
 	// CorrelationIDKey is the context key for correlation ID.
 	CorrelationIDKey contextKey = "correlation_id"
+	// UserIDKey is the context key for user ID.
+	UserIDKey contextKey = "user_id"
 )
 
 // Handler contains dependencies for the Lambda function.
@@ -83,6 +92,29 @@ type NutritionalData struct {
 	Potassium     float64 `json:"potassium_mg"`
 }
 
+// User represents a user account.
+type User struct {
+	ID        int       `json:"id"`
+	Email     string    `json:"email"`
+	FirstName string    `json:"first_name"`
+	LastName  string    `json:"last_name"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// UserRequest represents a user registration/login request.
+type UserRequest struct {
+	Email     string `json:"email"`
+	Password  string `json:"password"`
+	FirstName string `json:"first_name,omitempty"`
+	LastName  string `json:"last_name,omitempty"`
+}
+
+// AuthResponse represents a successful authentication response.
+type AuthResponse struct {
+	Token string `json:"token"`
+	User  User   `json:"user"`
+}
+
 // MealAnalysis represents a complete meal analysis with nutrition data.
 type MealAnalysis struct {
 	Nutrition       NutritionalData `json:"nutrition"`
@@ -91,6 +123,7 @@ type MealAnalysis struct {
 	MealDescription string          `json:"meal_description"`
 	Analysis        string          `json:"analysis"`
 	CorrelationID   string          `json:"correlation_id"`
+	UserID          int             `json:"user_id"`
 	ID              int             `json:"id"`
 }
 
@@ -247,10 +280,14 @@ func (h *Handler) handleRequest(ctx context.Context, logger *slog.Logger, reques
 	logger.Info("Request received", "path", request.Path, "method", request.HTTPMethod)
 
 	switch request.Path {
+	case "/register":
+		return h.register(ctx, logger, request)
+	case "/login":
+		return h.login(ctx, logger, request)
 	case "/analyze-meal":
-		return h.analyzeMeal(ctx, logger, request)
+		return h.withAuth(ctx, logger, request, h.analyzeMeal)
 	case "/meals":
-		return h.getMealHistory(ctx, logger)
+		return h.withAuth(ctx, logger, request, h.getMealHistory)
 	default:
 		logger.Warn("Unknown path requested", "path", request.Path)
 		return events.APIGatewayProxyResponse{
@@ -258,6 +295,125 @@ func (h *Handler) handleRequest(ctx context.Context, logger *slog.Logger, reques
 			Body:       jsonString(map[string]string{"error": "Not found"}),
 		}, nil
 	}
+}
+
+// withAuth is a middleware that validates JWT tokens before proceeding
+func (h *Handler) withAuth(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest, handler func(context.Context, *slog.Logger, *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error)) (events.APIGatewayProxyResponse, error) {
+	authHeader := request.Headers["Authorization"]
+	if authHeader == "" {
+		authHeader = request.Headers["authorization"] // case insensitive fallback
+	}
+	
+	if authHeader == "" {
+		logger.Warn("Missing authorization header")
+		return events.APIGatewayProxyResponse{
+			StatusCode: http.StatusUnauthorized,
+			Body:       jsonString(map[string]string{"error": "Authorization header required"}),
+		}, nil
+	}
+
+	tokenString := strings.TrimPrefix(authHeader, "Bearer ")
+	if tokenString == authHeader {
+		logger.Warn("Invalid authorization header format")
+		return events.APIGatewayProxyResponse{
+			StatusCode: http.StatusUnauthorized,
+			Body:       jsonString(map[string]string{"error": "Bearer token required"}),
+		}, nil
+	}
+
+	userID, err := validateJWT(tokenString)
+	if err != nil {
+		logger.Warn("Invalid JWT token", "error", err)
+		return events.APIGatewayProxyResponse{
+			StatusCode: http.StatusUnauthorized,
+			Body:       jsonString(map[string]string{"error": "Invalid token"}),
+		}, nil
+	}
+
+	// Add user ID to context
+	ctx = withUserID(ctx, userID)
+	logger = logger.With("user_id", userID)
+
+	return handler(ctx, logger, request)
+}
+
+func (h *Handler) register(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+	logger.Info("Registration attempt blocked - registration closed")
+	
+	return events.APIGatewayProxyResponse{
+		StatusCode: http.StatusForbidden,
+		Body:       jsonString(map[string]string{"error": "Registration is temporarily closed"}),
+	}, nil
+}
+
+func (h *Handler) login(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+	logger.Info("User login attempt")
+
+	var userReq UserRequest
+	if err := json.Unmarshal([]byte(request.Body), &userReq); err != nil {
+		logger.Error("Failed to unmarshal login request", "error", err)
+		return events.APIGatewayProxyResponse{
+			StatusCode: StatusBadRequest,
+			Body:       jsonString(map[string]string{"error": "Invalid request body"}),
+		}, nil
+	}
+
+	if userReq.Email == "" || userReq.Password == "" {
+		logger.Warn("Missing credentials in login")
+		return events.APIGatewayProxyResponse{
+			StatusCode: StatusBadRequest,
+			Body:       jsonString(map[string]string{"error": "Email and password are required"}),
+		}, nil
+	}
+
+	// Get user from database
+	var user User
+	var passwordHash string
+	err := h.db.QueryRow(`
+		SELECT id, email, password_hash, first_name, last_name, created_at
+		FROM users WHERE email = $1`,
+		userReq.Email,
+	).Scan(&user.ID, &user.Email, &passwordHash, &user.FirstName, &user.LastName, &user.CreatedAt)
+
+	if err != nil {
+		if err == sql.ErrNoRows {
+			logger.Warn("Login attempt with non-existent email", "email", userReq.Email)
+			return events.APIGatewayProxyResponse{
+				StatusCode: http.StatusUnauthorized,
+				Body:       jsonString(map[string]string{"error": "Invalid credentials"}),
+			}, nil
+		}
+		logger.Error("Failed to query user", "error", err)
+		return events.APIGatewayProxyResponse{
+			StatusCode: StatusInternalError,
+			Body:       jsonString(map[string]string{"error": "Login failed"}),
+		}, nil
+	}
+
+	// Check password
+	if !checkPasswordHash(userReq.Password, passwordHash) {
+		logger.Warn("Login attempt with incorrect password", "email", userReq.Email)
+		return events.APIGatewayProxyResponse{
+			StatusCode: http.StatusUnauthorized,
+			Body:       jsonString(map[string]string{"error": "Invalid credentials"}),
+		}, nil
+	}
+
+	// Generate JWT token
+	token, err := generateJWT(user.ID)
+	if err != nil {
+		logger.Error("Failed to generate JWT", "error", err)
+		return events.APIGatewayProxyResponse{
+			StatusCode: StatusInternalError,
+			Body:       jsonString(map[string]string{"error": "Failed to generate token"}),
+		}, nil
+	}
+
+	logger.Info("User logged in successfully", "user_id", user.ID, "email", user.Email)
+	return events.APIGatewayProxyResponse{
+		StatusCode: StatusOK,
+		Body:       jsonString(AuthResponse{Token: token, User: user}),
+	}, nil
 }
 
 func (h *Handler) analyzeMeal(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
@@ -348,14 +504,16 @@ Make your best estimate based on typical serving sizes and common preparations i
 
 	logger.Info("Saving meal analysis to database")
 	correlationID := getCorrelationID(ctx)
+	userID := getUserID(ctx)
 	
 	var mealID int
 	err = h.db.QueryRow(`
-		INSERT INTO meals (correlation_id, description, analysis, calories, protein_g, carbohydrates_g, fat_g, 
+		INSERT INTO meals (user_id, correlation_id, description, analysis, calories, protein_g, carbohydrates_g, fat_g, 
 			fiber_g, sugar_g, saturated_fat_g, sodium_mg, cholesterol_mg, vitamin_a_mcg, 
 			vitamin_c_mg, vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg, eaten_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
 		RETURNING id`,
+		userID,
 		correlationID,
 		mealReq.Description,
 		analysisResult.Analysis,
@@ -398,16 +556,18 @@ Make your best estimate based on typical serving sizes and common preparations i
 	}, nil
 }
 
-func (h *Handler) getMealHistory(_ context.Context, logger *slog.Logger) (events.APIGatewayProxyResponse, error) {
+func (h *Handler) getMealHistory(ctx context.Context, logger *slog.Logger, _ *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
 	logger.Info("Fetching meal history")
+	userID := getUserID(ctx)
 	
 	rows, err := h.db.Query(`
-		SELECT id, correlation_id, description, analysis, calories, protein_g, carbohydrates_g, fat_g, 
+		SELECT id, user_id, correlation_id, description, analysis, calories, protein_g, carbohydrates_g, fat_g, 
 			fiber_g, sugar_g, saturated_fat_g, sodium_mg, cholesterol_mg, vitamin_a_mcg, 
 			vitamin_c_mg, vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg, eaten_at, created_at
 		FROM meals 
+		WHERE user_id = $1
 		ORDER BY eaten_at DESC 
-		LIMIT $1`, MealHistoryLimit)
+		LIMIT $2`, userID, MealHistoryLimit)
 	if err != nil {
 		logger.Error("Failed to query meal history", "error", err)
 		return events.APIGatewayProxyResponse{
@@ -428,6 +588,7 @@ func (h *Handler) getMealHistory(_ context.Context, logger *slog.Logger) (events
 		var m MealAnalysis
 		scanErr := rows.Scan(
 			&m.ID,
+			&m.UserID,
 			&m.CorrelationID,
 			&m.MealDescription,
 			&m.Analysis,
@@ -502,6 +663,74 @@ func getCorrelationID(ctx context.Context) string {
 func loggerWithCorrelationID(logger *slog.Logger, ctx context.Context) *slog.Logger {
 	correlationID := getCorrelationID(ctx)
 	return logger.With("correlation_id", correlationID)
+}
+
+// withUserID adds user ID to context
+func withUserID(ctx context.Context, userID int) context.Context {
+	return context.WithValue(ctx, UserIDKey, userID)
+}
+
+// getUserID retrieves user ID from context
+func getUserID(ctx context.Context) int {
+	if id, ok := ctx.Value(UserIDKey).(int); ok {
+		return id
+	}
+	return 0
+}
+
+// generateJWT creates a JWT token for a user
+func generateJWT(userID int) (string, error) {
+	jwtSecret := os.Getenv("JWT_SECRET")
+	if jwtSecret == "" {
+		return "", errors.New("JWT_SECRET not set")
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"user_id": userID,
+		"exp":     time.Now().Add(24 * time.Hour).Unix(),
+		"iat":     time.Now().Unix(),
+	})
+
+	return token.SignedString([]byte(jwtSecret))
+}
+
+// validateJWT validates a JWT token and returns the user ID
+func validateJWT(tokenString string) (int, error) {
+	jwtSecret := os.Getenv("JWT_SECRET")
+	if jwtSecret == "" {
+		return 0, errors.New("JWT_SECRET not set")
+	}
+
+	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
+		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
+		}
+		return []byte(jwtSecret), nil
+	})
+
+	if err != nil {
+		return 0, err
+	}
+
+	if claims, ok := token.Claims.(jwt.MapClaims); ok && token.Valid {
+		if userID, ok := claims["user_id"].(float64); ok {
+			return int(userID), nil
+		}
+	}
+
+	return 0, ErrInvalidToken
+}
+
+// hashPassword hashes a password using bcrypt
+func hashPassword(password string) (string, error) {
+	bytes, err := bcrypt.GenerateFromPassword([]byte(password), 14)
+	return string(bytes), err
+}
+
+// checkPasswordHash checks if a password matches a hash
+func checkPasswordHash(password, hash string) bool {
+	err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password))
+	return err == nil
 }
 
 func main() {
