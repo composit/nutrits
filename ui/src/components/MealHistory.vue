@@ -1,8 +1,30 @@
 <template>
   <div class="meal-history">
-    <h2 class="history-title">📚 Meal History</h2>
+    <div class="history-header">
+      <h2 class="history-title">📚 Meal History</h2>
+      <button 
+        @click="$emit('refresh')" 
+        class="refresh-button"
+        :disabled="isLoading"
+        :class="{ 'loading': isLoading }"
+      >
+        <span v-if="isLoading" class="loading-spinner"></span>
+        {{ isLoading ? 'Loading...' : '🔄 Refresh' }}
+      </button>
+    </div>
     
-    <div class="meals-grid">
+    <div v-if="meals.length === 0 && !isLoading" class="empty-state">
+      <div class="empty-icon">🍽️</div>
+      <h3>No meals logged yet</h3>
+      <p>Start by analyzing your first meal above!</p>
+    </div>
+    
+    <div v-if="error" class="error-message">
+      ⚠️ {{ error }}
+      <button @click="$emit('refresh')" class="retry-button">Try Again</button>
+    </div>
+    
+    <div v-if="meals.length > 0" class="meals-grid">
       <div 
         v-for="meal in meals" 
         :key="meal.id"
@@ -55,8 +77,17 @@ export default {
     meals: {
       type: Array,
       required: true
+    },
+    isLoading: {
+      type: Boolean,
+      default: false
+    },
+    error: {
+      type: String,
+      default: ''
     }
   },
+  emits: ['refresh'],
   setup() {
     const formatDate = (timestamp) => {
       const date = new Date(timestamp)
@@ -111,13 +142,116 @@ export default {
   margin-top: 3rem;
 }
 
+.history-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 2rem;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
 .history-title {
   font-size: 2rem;
   font-weight: bold;
   color: white;
-  text-align: center;
-  margin-bottom: 2rem;
   text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+  margin: 0;
+}
+
+.refresh-button {
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: white;
+  padding: 0.75rem 1.5rem;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 500;
+  transition: all 0.3s ease;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.refresh-button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.3);
+  transform: translateY(-1px);
+}
+
+.refresh-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.refresh-button.loading {
+  opacity: 0.8;
+}
+
+.loading-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top: 2px solid white;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+.empty-state {
+  text-align: center;
+  padding: 3rem 2rem;
+  color: white;
+}
+
+.empty-icon {
+  font-size: 4rem;
+  margin-bottom: 1rem;
+}
+
+.empty-state h3 {
+  font-size: 1.5rem;
+  margin-bottom: 0.5rem;
+  color: white;
+}
+
+.empty-state p {
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 1.1rem;
+}
+
+.error-message {
+  margin-bottom: 2rem;
+  padding: 1rem;
+  background: rgba(255, 0, 0, 0.1);
+  border: 1px solid rgba(255, 0, 0, 0.3);
+  border-radius: 8px;
+  color: #ff6b6b;
+  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.retry-button {
+  background: #ff6b6b;
+  color: white;
+  border: none;
+  padding: 0.5rem 1rem;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: 500;
+  transition: background-color 0.3s ease;
+}
+
+.retry-button:hover {
+  background: #ff5252;
 }
 
 .meals-grid {
@@ -213,6 +347,16 @@ export default {
 }
 
 @media (max-width: 768px) {
+  .history-header {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  
+  .history-title {
+    font-size: 1.5rem;
+  }
+  
   .meals-grid {
     grid-template-columns: 1fr;
     gap: 1rem;
@@ -224,6 +368,11 @@ export default {
   
   .nutrition-summary {
     justify-content: space-around;
+    gap: 0.5rem;
+  }
+  
+  .error-message {
+    flex-direction: column;
     gap: 0.5rem;
   }
 }

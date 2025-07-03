@@ -29,7 +29,13 @@
       <main class="main">
         <div class="container">
           <MealForm @meal-analyzed="handleMealAnalyzed" />
-          <MealHistory v-if="meals.length > 0" :meals="meals" />
+          <WeeklyDashboard :meals="meals" />
+          <MealHistory 
+            :meals="meals" 
+            :is-loading="isLoadingHistory"
+            :error="historyError"
+            @refresh="refreshMealHistory"
+          />
         </div>
       </main>
 
@@ -45,6 +51,7 @@
 <script>
 import MealForm from './components/MealForm.vue'
 import MealHistory from './components/MealHistory.vue'
+import WeeklyDashboard from './components/WeeklyDashboard.vue'
 import LoginForm from './components/LoginForm.vue'
 import { ref, onMounted } from 'vue'
 import { fetchMealHistory } from './services/api'
@@ -55,13 +62,21 @@ export default {
   components: {
     MealForm,
     MealHistory,
+    WeeklyDashboard,
     LoginForm
   },
   setup() {
     const { isAuthenticated, user, logout, loadAuth } = useAuth()
     const meals = ref([])
+    const isLoadingHistory = ref(false)
+    const historyError = ref('')
 
     const loadMealHistory = async () => {
+      if (!isAuthenticated.value) return
+      
+      isLoadingHistory.value = true
+      historyError.value = ''
+      
       try {
         const response = await fetchMealHistory()
         meals.value = response.data || []
@@ -70,8 +85,16 @@ export default {
         // If we get a 401, the token is likely expired
         if (error.response?.status === 401) {
           handleLogout()
+          return
         }
+        historyError.value = error.response?.data?.error || 'Failed to load meal history'
+      } finally {
+        isLoadingHistory.value = false
       }
+    }
+
+    const refreshMealHistory = () => {
+      loadMealHistory()
     }
 
     const handleMealAnalyzed = (newMeal) => {
@@ -86,6 +109,7 @@ export default {
     const handleLogout = () => {
       logout()
       meals.value = []
+      historyError.value = ''
     }
 
     onMounted(() => {
@@ -102,9 +126,12 @@ export default {
       isAuthenticated,
       user,
       meals,
+      isLoadingHistory,
+      historyError,
       handleMealAnalyzed,
       handleLoginSuccess,
-      handleLogout
+      handleLogout,
+      refreshMealHistory
     }
   }
 }

@@ -383,7 +383,11 @@ func (h *Handler) withAuth(ctx context.Context, logger *slog.Logger, request *ev
 		logger.Warn("Missing authorization header")
 		return events.APIGatewayProxyResponse{
 			StatusCode: http.StatusUnauthorized,
-			Body:       jsonString(map[string]string{"error": "Authorization header required"}),
+			Headers: map[string]string{
+				"Access-Control-Allow-Origin": "*",
+				"Content-Type":                "application/json",
+			},
+			Body: jsonString(map[string]string{"error": "Authorization header required"}),
 		}, nil
 	}
 
@@ -392,7 +396,11 @@ func (h *Handler) withAuth(ctx context.Context, logger *slog.Logger, request *ev
 		logger.Warn("Invalid authorization header format")
 		return events.APIGatewayProxyResponse{
 			StatusCode: http.StatusUnauthorized,
-			Body:       jsonString(map[string]string{"error": "Bearer token required"}),
+			Headers: map[string]string{
+				"Access-Control-Allow-Origin": "*",
+				"Content-Type":                "application/json",
+			},
+			Body: jsonString(map[string]string{"error": "Bearer token required"}),
 		}, nil
 	}
 
@@ -401,7 +409,11 @@ func (h *Handler) withAuth(ctx context.Context, logger *slog.Logger, request *ev
 		logger.Warn("Invalid JWT token", "error", err)
 		return events.APIGatewayProxyResponse{
 			StatusCode: http.StatusUnauthorized,
-			Body:       jsonString(map[string]string{"error": "Invalid token"}),
+			Headers: map[string]string{
+				"Access-Control-Allow-Origin": "*",
+				"Content-Type":                "application/json",
+			},
+			Body: jsonString(map[string]string{"error": "Invalid token"}),
 		}, nil
 	}
 
@@ -685,7 +697,11 @@ func (h *Handler) getMealHistory(ctx context.Context, logger *slog.Logger, _ *ev
 		logger.Error("Failed to query meal history", "error", err)
 		return events.APIGatewayProxyResponse{
 			StatusCode: StatusInternalError,
-			Body:       jsonString(map[string]string{"error": "Failed to query meal history"}),
+			Headers: map[string]string{
+				"Access-Control-Allow-Origin": "*",
+				"Content-Type":                "application/json",
+			},
+			Body: jsonString(map[string]string{"error": "Failed to query meal history"}),
 		}, nil
 	}
 
@@ -736,14 +752,22 @@ func (h *Handler) getMealHistory(ctx context.Context, logger *slog.Logger, _ *ev
 
 		return events.APIGatewayProxyResponse{
 			StatusCode: StatusInternalError,
-			Body:       jsonString(map[string]string{"error": "Failed to process meal history"}),
+			Headers: map[string]string{
+				"Access-Control-Allow-Origin": "*",
+				"Content-Type":                "application/json",
+			},
+			Body: jsonString(map[string]string{"error": "Failed to process meal history"}),
 		}, nil
 	}
 
 	logger.Info("Meal history retrieved successfully", "count", len(meals))
 	return events.APIGatewayProxyResponse{
 		StatusCode: StatusOK,
-		Body:       jsonString(meals),
+		Headers: map[string]string{
+			"Access-Control-Allow-Origin": "*",
+			"Content-Type":                "application/json",
+		},
+		Body: jsonString(meals),
 	}, nil
 }
 
