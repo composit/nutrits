@@ -29,6 +29,7 @@
       <main class="main">
         <div class="container">
           <MealForm @meal-analyzed="handleMealAnalyzed" />
+          <MealHistoryChat :meals="meals" />
           <WeeklyDashboard :meals="meals" />
           <MealHistory 
             :meals="meals" 
@@ -51,6 +52,7 @@
 <script>
 import MealForm from './components/MealForm.vue'
 import MealHistory from './components/MealHistory.vue'
+import MealHistoryChat from './components/MealHistoryChat.vue'
 import WeeklyDashboard from './components/WeeklyDashboard.vue'
 import LoginForm from './components/LoginForm.vue'
 import { ref, onMounted } from 'vue'
@@ -62,6 +64,7 @@ export default {
   components: {
     MealForm,
     MealHistory,
+    MealHistoryChat,
     WeeklyDashboard,
     LoginForm
   },

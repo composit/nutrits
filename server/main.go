@@ -363,6 +363,8 @@ func (h *Handler) handleRequest(ctx context.Context, logger *slog.Logger, reques
 		return h.withAuth(ctx, logger, request, h.analyzeMeal)
 	case "/meals":
 		return h.withAuth(ctx, logger, request, h.getMealHistory)
+	case "/chat-meals":
+		return h.withAuth(ctx, logger, request, h.chatMealHistory)
 	default:
 		logger.Warn("Unknown path requested", "path", request.Path)
 		return events.APIGatewayProxyResponse{
@@ -768,6 +770,166 @@ func (h *Handler) getMealHistory(ctx context.Context, logger *slog.Logger, _ *ev
 			"Content-Type":                "application/json",
 		},
 		Body: jsonString(meals),
+	}, nil
+}
+
+// ChatMealRequest represents a request to chat about meal history
+type ChatMealRequest struct {
+	Question string `json:"question"`
+}
+
+func (h *Handler) chatMealHistory(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+	logger.Info("Processing meal history chat request")
+	userID := getUserID(ctx)
+
+	var chatReq ChatMealRequest
+	if err := json.Unmarshal([]byte(request.Body), &chatReq); err != nil {
+		logger.Error("Failed to unmarshal chat request body", "error", err)
+		return events.APIGatewayProxyResponse{
+			StatusCode: StatusBadRequest,
+			Headers: map[string]string{
+				"Access-Control-Allow-Origin": "*",
+				"Content-Type":                "application/json",
+			},
+			Body: jsonString(map[string]string{"error": "Invalid request body"}),
+		}, nil
+	}
+
+	if chatReq.Question == "" {
+		logger.Warn("Empty question provided")
+		return events.APIGatewayProxyResponse{
+			StatusCode: StatusBadRequest,
+			Headers: map[string]string{
+				"Access-Control-Allow-Origin": "*",
+				"Content-Type":                "application/json",
+			},
+			Body: jsonString(map[string]string{"error": "Question is required"}),
+		}, nil
+	}
+
+	// Get user's meal history
+	rows, err := h.db.Query(`
+		SELECT id, user_id, correlation_id, description, analysis, calories, protein_g, carbohydrates_g, fat_g, 
+			fiber_g, sugar_g, saturated_fat_g, sodium_mg, cholesterol_mg, vitamin_a_mcg, 
+			vitamin_c_mg, vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg, eaten_at, created_at
+		FROM meals 
+		WHERE user_id = $1
+		ORDER BY eaten_at DESC 
+		LIMIT $2`, userID, MealHistoryLimit)
+	if err != nil {
+		logger.Error("Failed to query meal history for chat", "error", err)
+		return events.APIGatewayProxyResponse{
+			StatusCode: StatusInternalError,
+			Headers: map[string]string{
+				"Access-Control-Allow-Origin": "*",
+				"Content-Type":                "application/json",
+			},
+			Body: jsonString(map[string]string{"error": "Failed to query meal history"}),
+		}, nil
+	}
+
+	defer func() {
+		if closeErr := rows.Close(); closeErr != nil {
+			logger.Error("Failed to close rows", "error", closeErr)
+		}
+	}()
+
+	var meals []MealAnalysis
+	for rows.Next() {
+		var m MealAnalysis
+		scanErr := rows.Scan(
+			&m.ID,
+			&m.UserID,
+			&m.CorrelationID,
+			&m.MealDescription,
+			&m.Analysis,
+			&m.Nutrition.Calories,
+			&m.Nutrition.Protein,
+			&m.Nutrition.Carbohydrates,
+			&m.Nutrition.Fat,
+			&m.Nutrition.Fiber,
+			&m.Nutrition.Sugar,
+			&m.Nutrition.SaturatedFat,
+			&m.Nutrition.Sodium,
+			&m.Nutrition.Cholesterol,
+			&m.Nutrition.VitaminA,
+			&m.Nutrition.VitaminC,
+			&m.Nutrition.VitaminD,
+			&m.Nutrition.Calcium,
+			&m.Nutrition.Iron,
+			&m.Nutrition.Potassium,
+			&m.EatenAt,
+			&m.Timestamp,
+		)
+
+		if scanErr != nil {
+			continue
+		}
+
+		meals = append(meals, m)
+	}
+
+	if rowsErr := rows.Err(); rowsErr != nil {
+		logger.Error("Error iterating rows", "error", rowsErr)
+		return events.APIGatewayProxyResponse{
+			StatusCode: StatusInternalError,
+			Headers: map[string]string{
+				"Access-Control-Allow-Origin": "*",
+				"Content-Type":                "application/json",
+			},
+			Body: jsonString(map[string]string{"error": "Failed to process meal history"}),
+		}, nil
+	}
+
+	// Create meal summary for Claude
+	mealSummary := make([]map[string]interface{}, len(meals))
+	for i, meal := range meals {
+		mealSummary[i] = map[string]interface{}{
+			"description": meal.MealDescription,
+			"eaten_at":    meal.EatenAt,
+			"nutrition":   meal.Nutrition,
+			"analysis":    meal.Analysis,
+		}
+	}
+
+	// Create comprehensive prompt for Claude
+	mealData, _ := json.MarshalIndent(mealSummary, "", "  ")
+	prompt := fmt.Sprintf(`Here is a user's meal history data followed by their question about it:
+
+MEAL HISTORY (%d meals):
+%s
+
+USER QUESTION: %s
+
+Please analyze the meal history and provide helpful insights to answer the user's question. Be specific and reference actual data from the meals when possible. If you can identify patterns, trends, or make recommendations based on the data, please include them. Focus on being helpful and informative.`, len(meals), string(mealData), chatReq.Question)
+
+	logger.Info("Invoking Claude for meal history chat analysis", "question_length", len(chatReq.Question), "meals_count", len(meals))
+	response, err := h.invokeClaude(ctx, logger, prompt)
+	if err != nil {
+		logger.Error("Failed to invoke Claude for chat", "error", err)
+		return events.APIGatewayProxyResponse{
+			StatusCode: StatusInternalError,
+			Headers: map[string]string{
+				"Access-Control-Allow-Origin": "*",
+				"Content-Type":                "application/json",
+			},
+			Body: jsonString(map[string]string{"error": "Failed to analyze meal history"}),
+		}, nil
+	}
+
+	logger.Info("Claude meal history chat analysis completed successfully")
+
+	return events.APIGatewayProxyResponse{
+		StatusCode: StatusOK,
+		Headers: map[string]string{
+			"Access-Control-Allow-Origin": "*",
+			"Content-Type":                "application/json",
+		},
+		Body: jsonString(map[string]interface{}{
+			"question": chatReq.Question,
+			"response": response,
+			"meals_analyzed": len(meals),
+		}),
 	}, nil
 }
 

@@ -35,6 +35,13 @@ if [ $? -ne 0 ]; then
     exit 1
 fi
 
+# Copy the built function to the terraform directory
+if [ ! -f "../server/function.zip" ]; then
+    echo "Error: function.zip not found in server directory"
+    exit 1
+fi
+cp ../server/function.zip ./lambda_function.zip
+
 # Run Terraform commands
 echo "Initializing Terraform..."
 terraform init
