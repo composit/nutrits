@@ -57,3 +57,15 @@ variable "jwt_secret" {
   type        = string
   sensitive   = true
 }
+
+variable "usda_api_key" {
+  description = "API key for USDA Food Data Central"
+  type        = string
+  sensitive   = true
+}
+
+variable "agent_instruction" {
+  description = "Instructions for the Bedrock inline agent"
+  type        = string
+  default     = "You are a nutrition analysis agent with access to the USDA Food Data Central database. Analyze meal descriptions and provide accurate nutritional information using the available tools."
+}

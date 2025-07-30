@@ -11,10 +11,12 @@ fi
 # Set the paths to your passwords in pass
 DB_PASS_PATH="aws/nutrits/db-password"
 JWT_SECRET_PATH="aws/nutrits/jwt-secret"
+USDA_API_KEY_PATH="api.data.gov/api-key"
 
 # Export the passwords as Terraform variables
 export TF_VAR_db_password=$(pass show "$DB_PASS_PATH")
 export TF_VAR_jwt_secret=$(pass show "$JWT_SECRET_PATH")
+export TF_VAR_usda_api_key=$(pass show "$USDA_API_KEY_PATH")
 
 if [ -z "$TF_VAR_db_password" ]; then
     echo "Error: Could not retrieve database password from pass"
@@ -23,6 +25,11 @@ fi
 
 if [ -z "$TF_VAR_jwt_secret" ]; then
     echo "Error: Could not retrieve JWT secret from pass"
+    exit 1
+fi
+
+if [ -z "$TF_VAR_usda_api_key" ]; then
+    echo "Error: Could not retrieve USDA API key from pass"
     exit 1
 fi
 

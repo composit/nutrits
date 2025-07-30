@@ -16,6 +16,8 @@ import (
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-lambda-go/lambda"
 	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime"
+	"github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime/types"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 	"github.com/golang-jwt/jwt/v5"
@@ -64,9 +66,10 @@ const (
 
 // Handler contains dependencies for the Lambda function.
 type Handler struct {
-	db            *sql.DB
-	bedrockClient *bedrockruntime.Client
-	secretsClient *secretsmanager.Client
+	db                   *sql.DB
+	bedrockClient        *bedrockruntime.Client
+	bedrockAgentClient   *bedrockagentruntime.Client
+	secretsClient        *secretsmanager.Client
 }
 
 // MealRequest represents a request to analyze a meal's nutrition.
@@ -169,13 +172,16 @@ type ClaudeResponse struct {
 // validateConfig checks that all required environment variables are set.
 func validateConfig(logger *slog.Logger) error {
 	requiredVars := map[string]string{
-		"DB_HOST":          os.Getenv("DB_HOST"),
-		"DB_PORT":          os.Getenv("DB_PORT"),
-		"DB_USER":          os.Getenv("DB_USER"),
-		"DB_NAME":          os.Getenv("DB_NAME"),
-		"DB_SECRET_ARN":    os.Getenv("DB_SECRET_ARN"),
-		"BEDROCK_MODEL_ID": os.Getenv("BEDROCK_MODEL_ID"),
-		"JWT_SECRET":       os.Getenv("JWT_SECRET"),
+		"DB_HOST":           os.Getenv("DB_HOST"),
+		"DB_PORT":           os.Getenv("DB_PORT"),
+		"DB_USER":           os.Getenv("DB_USER"),
+		"DB_NAME":           os.Getenv("DB_NAME"),
+		"DB_SECRET_ARN":     os.Getenv("DB_SECRET_ARN"),
+		"BEDROCK_MODEL_ID":  os.Getenv("BEDROCK_MODEL_ID"),
+		"JWT_SECRET":        os.Getenv("JWT_SECRET"),
+		"AWS_REGION":        os.Getenv("AWS_REGION"),
+		"AWS_ACCOUNT_ID":    os.Getenv("AWS_ACCOUNT_ID"),
+		"PROJECT_NAME":      os.Getenv("PROJECT_NAME"),
 	}
 
 	var missing []string
@@ -210,8 +216,9 @@ func NewHandler(ctx context.Context, logger *slog.Logger) (*Handler, error) {
 	}
 
 	h := &Handler{
-		bedrockClient: bedrockruntime.NewFromConfig(cfg),
-		secretsClient: secretsmanager.NewFromConfig(cfg),
+		bedrockClient:      bedrockruntime.NewFromConfig(cfg),
+		bedrockAgentClient: bedrockagentruntime.NewFromConfig(cfg),
+		secretsClient:      secretsmanager.NewFromConfig(cfg),
 	}
 
 	if initErr := h.initDB(ctx, logger); initErr != nil {
@@ -293,6 +300,206 @@ func (h *Handler) getDBPassword(ctx context.Context, logger *slog.Logger) (strin
 	return secret.Password, nil
 }
 
+func (h *Handler) invokeNutritionAgent(ctx context.Context, logger *slog.Logger, prompt string) (string, error) {
+	logger.Info("Invoking inline nutrition agent for analysis")
+	
+	modelID := os.Getenv("BEDROCK_MODEL_ID")
+	agentInstruction := os.Getenv("AGENT_INSTRUCTION")
+	if agentInstruction == "" {
+		agentInstruction = "You are a nutrition analysis agent with access to the USDA Food Data Central database. Analyze meal descriptions and provide accurate nutritional information using the available tools."
+	}
+
+	// Define the action group for USDA nutrition lookup
+	actionGroups := []types.AgentActionGroup{
+		{
+			ActionGroupName: stringPtr("USDANutritionTools"),
+			Description:     stringPtr("Tools for accessing USDA Food Data Central nutrition data"),
+			ActionGroupExecutor: &types.ActionGroupExecutorMemberLambda{
+				Value: "arn:aws:lambda:" + os.Getenv("AWS_REGION") + ":" + os.Getenv("AWS_ACCOUNT_ID") + ":function:" + os.Getenv("PROJECT_NAME") + "-usda-nutrition-mcp",
+			},
+			ApiSchema: &types.APISchemaMemberPayload{
+				Value: getUSDAActionSchema(),
+			},
+		},
+	}
+
+	// Create knowledge bases if needed (empty for now)
+	knowledgeBases := []types.KnowledgeBase{}
+
+	// Invoke the inline agent
+	resp, err := h.bedrockAgentClient.InvokeInlineAgent(ctx, &bedrockagentruntime.InvokeInlineAgentInput{
+		FoundationModel: &modelID,
+		Instruction:     &agentInstruction,
+		ActionGroups:    actionGroups,
+		KnowledgeBases:  knowledgeBases,
+		InputText:       &prompt,
+		SessionId:       stringPtr("nutrition-session-" + time.Now().Format("20060102150405")),
+		EnableTrace:     boolPtr(true),
+	})
+	if err != nil {
+		logger.Error("Failed to invoke inline agent, falling back to Claude", "error", err)
+		return h.analyzeWithUSDAData(ctx, logger, prompt)
+	}
+
+	// Process the response stream
+	var responseText strings.Builder
+	for {
+		event, ok := <-resp.GetStream().Events()
+		if !ok {
+			break
+		}
+
+		switch v := event.(type) {
+		case *types.InlineAgentResponseStreamMemberChunk:
+			if v.Value.Bytes != nil {
+				responseText.Write(v.Value.Bytes)
+			}
+		case *types.InlineAgentResponseStreamMemberTrace:
+			logger.Debug("Agent trace", "trace", v.Value)
+		default:
+			logger.Debug("Unknown response event type", "type", fmt.Sprintf("%T", v))
+		}
+	}
+
+	result := responseText.String()
+	if result == "" {
+		logger.Error("Received empty response from inline agent, falling back to Claude")
+		return h.analyzeWithUSDAData(ctx, logger, prompt)
+	}
+
+	logger.Info("Inline agent response received successfully")
+	return result, nil
+}
+
+func (h *Handler) analyzeWithUSDAData(ctx context.Context, logger *slog.Logger, prompt string) (string, error) {
+	// Enhanced prompt to work with USDA nutrition data
+	enhancedPrompt := fmt.Sprintf(`%s
+
+You are a nutrition analysis expert. Please analyze the meal description and provide accurate nutritional information.
+
+If you need to look up specific foods, you can search for them using common food names. For example:
+- "chicken breast" for chicken breast meat
+- "brown rice" for brown rice
+- "broccoli" for broccoli
+- "apple" for apple
+
+Provide your analysis in the exact JSON format requested, using your knowledge of nutrition data and making reasonable estimates based on typical serving sizes.`, prompt)
+
+	// Fall back to the original Claude invocation method
+	return h.invokeClaude(ctx, logger, enhancedPrompt)
+}
+
+// getUSDAActionSchema returns the OpenAPI schema for USDA nutrition tools
+func getUSDAActionSchema() string {
+	return `{
+		"openapi": "3.0.0",
+		"info": {
+			"title": "USDA Nutrition API",
+			"version": "1.0.0"
+		},
+		"paths": {
+			"/search": {
+				"post": {
+					"summary": "Search for food items in USDA database",
+					"requestBody": {
+						"required": true,
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"query": {
+											"type": "string",
+											"description": "Food search query"
+										},
+										"pageSize": {
+											"type": "integer",
+											"description": "Number of results to return"
+										}
+									},
+									"required": ["query"]
+								}
+							}
+						}
+					},
+					"responses": {
+						"200": {
+							"description": "Search results",
+							"content": {
+								"application/json": {
+									"schema": {
+										"type": "object",
+										"properties": {
+											"foods": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"fdcId": {"type": "integer"},
+														"description": {"type": "string"},
+														"dataType": {"type": "string"}
+													}
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"/food": {
+				"get": {
+					"summary": "Get detailed nutrition information for a food item",
+					"parameters": [
+						{
+							"name": "fdcId",
+							"in": "header",
+							"required": true,
+							"schema": {
+								"type": "string"
+							}
+						}
+					],
+					"responses": {
+						"200": {
+							"description": "Food nutrition details",
+							"content": {
+								"application/json": {
+									"schema": {
+										"type": "object",
+										"properties": {
+											"fdcId": {"type": "integer"},
+											"description": {"type": "string"},
+											"foodNutrients": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"nutrient": {
+															"type": "object",
+															"properties": {
+																"name": {"type": "string"},
+																"unitName": {"type": "string"}
+															}
+														},
+														"amount": {"type": "number"}
+													}
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}`
+}
+
 func (h *Handler) invokeClaude(ctx context.Context, logger *slog.Logger, prompt string) (string, error) {
 	modelID := os.Getenv("BEDROCK_MODEL_ID")
 	logger.Info("Invoking Bedrock model", "model_id", modelID)
@@ -337,6 +544,7 @@ func (h *Handler) invokeClaude(ctx context.Context, logger *slog.Logger, prompt 
 	logger.Info("Bedrock response received successfully")
 	return response.Content[0].Text, nil
 }
+
 
 func (h *Handler) handleRequest(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
 	// Extract correlation ID from headers
@@ -566,8 +774,8 @@ Return your response in the following JSON format:
 
 Make your best estimate based on typical serving sizes and common preparations if exact details aren't provided.`, mealReq.Description)
 
-	logger.Info("Invoking Claude for nutrition analysis")
-	response, err := h.invokeClaude(ctx, logger, prompt)
+	logger.Info("Invoking nutrition agent for analysis")
+	response, err := h.invokeNutritionAgent(ctx, logger, prompt)
 	if err != nil {
 		logger.Error("Failed to invoke Claude", "error", err)
 
@@ -903,8 +1111,8 @@ USER QUESTION: %s
 
 Please analyze the meal history and provide helpful insights to answer the user's question. Be specific and reference actual data from the meals when possible. If you can identify patterns, trends, or make recommendations based on the data, please include them. Focus on being helpful and informative.`, len(meals), string(mealData), chatReq.Question)
 
-	logger.Info("Invoking Claude for meal history chat analysis", "question_length", len(chatReq.Question), "meals_count", len(meals))
-	response, err := h.invokeClaude(ctx, logger, prompt)
+	logger.Info("Invoking nutrition agent for meal history chat analysis", "question_length", len(chatReq.Question), "meals_count", len(meals))
+	response, err := h.invokeNutritionAgent(ctx, logger, prompt)
 	if err != nil {
 		logger.Error("Failed to invoke Claude for chat", "error", err)
 		return events.APIGatewayProxyResponse{
@@ -943,6 +1151,10 @@ func jsonString(v interface{}) string {
 
 func stringPtr(s string) *string {
 	return &s
+}
+
+func boolPtr(b bool) *bool {
+	return &b
 }
 
 func corsHeaders() map[string]string {
