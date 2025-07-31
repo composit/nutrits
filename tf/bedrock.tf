@@ -76,3 +76,45 @@ resource "aws_iam_role_policy_attachment" "api_gateway_cloudwatch" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonAPIGatewayPushToCloudWatchLogs"
   role       = aws_iam_role.api_gateway_cloudwatch_role.name
 }
+
+resource "aws_iam_role" "cloudwatch_logs_reader_role" {
+  name = "${var.project_name}-cloudwatch-logs-reader-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action = "sts:AssumeRole"
+        Effect = "Allow"
+        Principal = {
+          Service = "ec2.amazonaws.com"
+        }
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "cloudwatch_logs_reader_policy" {
+  name = "${var.project_name}-cloudwatch-logs-reader-policy"
+  role = aws_iam_role.cloudwatch_logs_reader_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "logs:DescribeLogGroups",
+          "logs:DescribeLogStreams",
+          "logs:GetLogEvents",
+          "logs:FilterLogEvents",
+          "logs:StartQuery",
+          "logs:StopQuery",
+          "logs:DescribeQueries",
+          "logs:GetQueryResults"
+        ]
+        Resource = "*"
+      }
+    ]
+  })
+}
