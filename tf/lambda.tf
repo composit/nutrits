@@ -20,7 +20,7 @@ resource "aws_lambda_function" "bedrock_processor" {
       DB_USER          = aws_rds_cluster.aurora_cluster.master_username
       DB_PORT          = aws_rds_cluster.aurora_cluster.port
       DB_SECRET_ARN    = aws_secretsmanager_secret.db_password.arn
-      BEDROCK_MODEL_ID = "anthropic.claude-3-5-sonnet-20241022-v2:0"
+      BEDROCK_MODEL_ID = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
       JWT_SECRET       = var.jwt_secret
       AWS_ACCOUNT_ID   = data.aws_caller_identity.current.account_id
       PROJECT_NAME     = var.project_name

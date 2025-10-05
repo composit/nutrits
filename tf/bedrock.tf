@@ -26,13 +26,18 @@ resource "aws_iam_role_policy" "bedrock_invoke_policy" {
         Effect = "Allow"
         Action = [
           "bedrock:InvokeModel",
-          "bedrock:InvokeModelWithResponseStream",
-          "bedrock:InvokeInlineAgent"
+          "bedrock:InvokeModelWithResponseStream"
         ]
         Resource = [
-          "arn:aws:bedrock:${var.aws_region}::foundation-model/anthropic.claude-3-5-sonnet-20241022-v2:0",
-          "arn:aws:bedrock:${var.aws_region}::agent-runtime/*"
+          "arn:aws:bedrock:${var.aws_region}::foundation-model/anthropic.claude-sonnet-4-5-20250929-v1:0",
         ]
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "bedrock:InvokeInlineAgent"
+        ]
+        Resource = "*"
       },
       {
         Effect = "Allow"

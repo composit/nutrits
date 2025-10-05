@@ -3,8 +3,8 @@
 # Standalone managed policy that can be attached to users
 resource "aws_iam_policy" "cloudwatch_logs_reader_policy" {
   name        = "${var.project_name}-cloudwatch-logs-reader-policy"
-  description = "Policy to allow reading CloudWatch logs"
-  
+  description = "Policy to allow reading CloudWatch logs and metrics"
+
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -19,6 +19,28 @@ resource "aws_iam_policy" "cloudwatch_logs_reader_policy" {
           "logs:StopQuery",
           "logs:DescribeQueries",
           "logs:GetQueryResults"
+        ]
+        Resource = "*"
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "cloudwatch:DescribeAlarmsForMetric",
+          "cloudwatch:DescribeAlarmHistory",
+          "cloudwatch:DescribeAlarms",
+          "cloudwatch:ListMetrics",
+          "cloudwatch:GetMetricStatistics",
+          "cloudwatch:GetMetricData"
+        ]
+        Resource = "*"
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "ec2:DescribeTags",
+          "ec2:DescribeInstances",
+          "ec2:DescribeRegions",
+          "tag:GetResources"
         ]
         Resource = "*"
       }
