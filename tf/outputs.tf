@@ -81,7 +81,23 @@ output "cloudfront_distribution_arn" {
 
 output "website_url" {
   description = "URL of the website"
-  value       = "https://${aws_cloudfront_distribution.frontend.domain_name}"
+  value       = "https://nutrits.composition9.com"
+}
+
+output "acm_certificate_arn" {
+  description = "ARN of the ACM certificate for CloudFront"
+  value       = aws_acm_certificate.frontend.arn
+}
+
+output "acm_certificate_validation_records" {
+  description = "DNS validation records for ACM certificate"
+  value = [
+    for record in aws_acm_certificate.frontend.domain_validation_options : {
+      name  = record.resource_record_name
+      type  = record.resource_record_type
+      value = record.resource_record_value
+    }
+  ]
 }
 
 output "frontend_deploy_access_key_id" {
@@ -93,7 +109,7 @@ output "frontend_deploy_access_key_id" {
 output "deployment_info" {
   description = "Deployment information"
   value = {
-    frontend_url    = "https://${aws_cloudfront_distribution.frontend.domain_name}"
+    frontend_url    = "https://nutrits.composition9.com"
     api_url         = aws_api_gateway_stage.prod.invoke_url
     s3_bucket       = aws_s3_bucket.frontend.bucket
     cloudfront_id   = aws_cloudfront_distribution.frontend.id

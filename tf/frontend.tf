@@ -1,3 +1,19 @@
+# ACM Certificate for CloudFront (must be in us-east-1)
+resource "aws_acm_certificate" "frontend" {
+  domain_name       = "nutrits.composition9.com"
+  validation_method = "DNS"
+
+  lifecycle {
+    create_before_destroy = true
+  }
+
+  tags = {
+    Name        = "${var.project_name}-frontend-cert"
+    Environment = var.environment
+    Project     = var.project_name
+  }
+}
+
 # S3 bucket for static website hosting
 resource "aws_s3_bucket" "frontend" {
   bucket = "${var.project_name}-frontend-${var.environment}"
@@ -71,6 +87,7 @@ resource "aws_cloudfront_distribution" "frontend" {
   enabled             = true
   is_ipv6_enabled     = true
   default_root_object = "index.html"
+  aliases             = ["nutrits.composition9.com"]
 
   # Cache behaviors
   default_cache_behavior {
@@ -137,7 +154,9 @@ resource "aws_cloudfront_distribution" "frontend" {
   price_class = "PriceClass_100" # Use only North America and Europe edge locations
 
   viewer_certificate {
-    cloudfront_default_certificate = true
+    acm_certificate_arn      = aws_acm_certificate.frontend.arn
+    ssl_support_method       = "sni-only"
+    minimum_protocol_version = "TLSv1.2_2021"
   }
 
   tags = {
