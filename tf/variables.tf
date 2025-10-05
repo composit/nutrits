@@ -69,3 +69,21 @@ variable "agent_instruction" {
   type        = string
   default     = "You are a nutrition analysis agent with access to the USDA Food Data Central database. Analyze meal descriptions and provide accurate nutritional information using the available tools."
 }
+
+variable "grafana_loki_url" {
+  description = "Grafana Cloud Loki endpoint URL"
+  type        = string
+  sensitive   = true
+}
+
+variable "grafana_loki_username" {
+  description = "Grafana Cloud Loki username"
+  type        = string
+  sensitive   = true
+}
+
+variable "grafana_loki_api_key" {
+  description = "Grafana Cloud Loki API key"
+  type        = string
+  sensitive   = true
+}

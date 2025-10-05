@@ -24,4 +24,5 @@ override.tf.json
 terraform.rc
 
 lambda_function.zip
+loki_forwarder.zip
 output.txt

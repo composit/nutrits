@@ -12,11 +12,15 @@ fi
 DB_PASS_PATH="aws/nutrits/db-password"
 JWT_SECRET_PATH="aws/nutrits/jwt-secret"
 USDA_API_KEY_PATH="api.data.gov/api-key"
+GRAFANA_LOKI_USERNAME_PATH="grafana/nutrits/loki/username"
+GRAFANA_LOKI_API_KEY_PATH="grafana/nutrits/loki/api-key"
 
 # Export the passwords as Terraform variables
 export TF_VAR_db_password=$(pass show "$DB_PASS_PATH")
 export TF_VAR_jwt_secret=$(pass show "$JWT_SECRET_PATH")
 export TF_VAR_usda_api_key=$(pass show "$USDA_API_KEY_PATH")
+export TF_VAR_grafana_loki_username=$(pass show "$GRAFANA_LOKI_USERNAME_PATH")
+export TF_VAR_grafana_loki_api_key=$(pass show "$GRAFANA_LOKI_API_KEY_PATH")
 
 if [ -z "$TF_VAR_db_password" ]; then
     echo "Error: Could not retrieve database password from pass"
@@ -30,6 +34,16 @@ fi
 
 if [ -z "$TF_VAR_usda_api_key" ]; then
     echo "Error: Could not retrieve USDA API key from pass"
+    exit 1
+fi
+
+if [ -z "$TF_VAR_grafana_loki_username" ]; then
+    echo "Error: Could not retrieve Grafana Loki username from pass"
+    exit 1
+fi
+
+if [ -z "$TF_VAR_grafana_loki_api_key" ]; then
+    echo "Error: Could not retrieve Grafana Loki API key from pass"
     exit 1
 fi
 
@@ -48,6 +62,19 @@ if [ ! -f "../server/function.zip" ]; then
     exit 1
 fi
 cp ../server/function.zip ./lambda_function.zip
+
+# Build Loki forwarder Lambda
+echo "Building Loki forwarder Lambda..."
+if [ ! -f "loki_forwarder.py" ]; then
+    echo "Error: loki_forwarder.py not found"
+    exit 1
+fi
+zip -q loki_forwarder.zip loki_forwarder.py
+
+if [ $? -ne 0 ]; then
+    echo "Error: Failed to create loki_forwarder.zip"
+    exit 1
+fi
 
 # Run Terraform commands
 echo "Initializing Terraform..."

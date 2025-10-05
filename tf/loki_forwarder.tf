@@ -1,0 +1,84 @@
+# Lambda function to forward CloudWatch Logs to Grafana Loki
+resource "aws_lambda_function" "loki_forwarder" {
+  filename         = "${path.module}/loki_forwarder.zip"
+  function_name    = "${var.project_name}-loki-forwarder"
+  role             = aws_iam_role.loki_forwarder_role.arn
+  handler          = "index.handler"
+  runtime          = "python3.12"
+  timeout          = 30
+  memory_size      = 128
+  source_code_hash = filebase64sha256("${path.module}/loki_forwarder.zip")
+
+  environment {
+    variables = {
+      LOKI_URL      = var.grafana_loki_url
+      LOKI_USERNAME = var.grafana_loki_username
+      LOKI_API_KEY  = var.grafana_loki_api_key
+    }
+  }
+}
+
+# IAM role for Loki forwarder Lambda
+resource "aws_iam_role" "loki_forwarder_role" {
+  name = "${var.project_name}-loki-forwarder-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action = "sts:AssumeRole"
+        Effect = "Allow"
+        Principal = {
+          Service = "lambda.amazonaws.com"
+        }
+      }
+    ]
+  })
+}
+
+# Attach basic execution role
+resource "aws_iam_role_policy_attachment" "loki_forwarder_basic_execution" {
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+  role       = aws_iam_role.loki_forwarder_role.name
+}
+
+# Permission for CloudWatch Logs to invoke the Lambda (Lambda logs)
+resource "aws_lambda_permission" "allow_cloudwatch_logs_lambda" {
+  statement_id  = "AllowExecutionFromCloudWatchLogsLambda"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.loki_forwarder.function_name
+  principal     = "logs.amazonaws.com"
+  source_arn    = "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/lambda/${aws_lambda_function.bedrock_processor.function_name}:*"
+}
+
+# Permission for CloudWatch Logs to invoke the Lambda (API Gateway logs)
+resource "aws_lambda_permission" "allow_cloudwatch_logs_api_gateway" {
+  statement_id  = "AllowExecutionFromCloudWatchLogsAPIGateway"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.loki_forwarder.function_name
+  principal     = "logs.amazonaws.com"
+  source_arn    = "${aws_cloudwatch_log_group.api_gateway_logs.arn}:*"
+}
+
+# CloudWatch Logs subscription filter for Lambda logs
+resource "aws_cloudwatch_log_subscription_filter" "lambda_to_loki" {
+  name            = "${var.project_name}-lambda-to-loki"
+  log_group_name  = "/aws/lambda/${aws_lambda_function.bedrock_processor.function_name}"
+  filter_pattern  = ""
+  destination_arn = aws_lambda_function.loki_forwarder.arn
+
+  depends_on = [aws_lambda_permission.allow_cloudwatch_logs_lambda]
+}
+
+# CloudWatch Logs subscription filter for API Gateway logs
+resource "aws_cloudwatch_log_subscription_filter" "api_gateway_to_loki" {
+  name            = "${var.project_name}-api-gateway-to-loki"
+  log_group_name  = aws_cloudwatch_log_group.api_gateway_logs.name
+  filter_pattern  = ""
+  destination_arn = aws_lambda_function.loki_forwarder.arn
+
+  depends_on = [aws_lambda_permission.allow_cloudwatch_logs_api_gateway]
+}
+
+# Log group for the Loki forwarder itself (created automatically by Lambda)
+# The bedrock_processor and API gateway log groups already exist
