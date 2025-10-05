@@ -34,7 +34,7 @@ resource "aws_lambda_function" "bedrock_processor" {
   ]
 }
 
-# USDA MCP Lambda Function
+# USDA MCP Lambda Function (no VPC - only calls external API)
 resource "aws_lambda_function" "usda_mcp" {
   filename         = "${path.module}/usda_mcp_function.zip"
   function_name    = "${var.project_name}-usda-nutrition-mcp"
