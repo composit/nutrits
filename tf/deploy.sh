@@ -51,16 +51,16 @@ cp ../server/function.zip ./lambda_function.zip
 
 # Run Terraform commands
 echo "Initializing Terraform..."
-terraform init
+aws-vault exec admin -- terraform init
 
 echo "Planning deployment..."
-terraform plan
+aws-vault exec admin -- terraform plan
 
 echo ""
 read -p "Do you want to apply these changes? (yes/no): " confirm
 
 if [ "$confirm" == "yes" ]; then
-    terraform apply -auto-approve
+    aws-vault exec admin -- terraform apply -auto-approve
 else
     echo "Deployment cancelled."
 fi
