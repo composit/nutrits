@@ -3,7 +3,7 @@ resource "aws_lambda_function" "loki_forwarder" {
   filename         = "${path.module}/loki_forwarder.zip"
   function_name    = "${var.project_name}-loki-forwarder"
   role             = aws_iam_role.loki_forwarder_role.arn
-  handler          = "index.handler"
+  handler          = "loki_forwarder.handler"
   runtime          = "python3.12"
   timeout          = 30
   memory_size      = 128
