@@ -1,2 +1,50 @@
+# Go build artifacts
 server/bootstrap
+server/bootstrap.*
 server/function.zip
+server/server
+server/cmd/usda-mcp/bootstrap
+server/cmd/usda-mcp/bootstrap.*
+server/cmd/usda-mcp/usda-mcp
+server/cmd/usda-mcp/usda-mcp.*
+server/cmd/hash-password/hash-password
+
+# Lambda function packages
+*.zip
+*.zip.*
+*.bak
+
+# Terraform
+tf/.terraform/
+tf/terraform.tfstate
+tf/terraform.tfstate.backup
+tf/*.tfvars
+!tf/terraform.tfvars.example
+tf/output.txt
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Node
+node_modules/
+dist/
+.cache/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
