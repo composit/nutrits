@@ -16,10 +16,8 @@ import (
 	"github.com/aws/aws-lambda-go/lambda"
 )
 
-var (
-	// ErrUSDAAPIKeyNotSet indicates the USDA API key environment variable is not configured.
-	ErrUSDAAPIKeyNotSet = errors.New("USDA_API_KEY not set")
-)
+// ErrUSDAAPIKeyNotSet indicates the USDA API key environment variable is not configured.
+var ErrUSDAAPIKeyNotSet = errors.New("USDA_API_KEY not set")
 
 const (
 	// USDABaseURL is the base URL for USDA Food Data Central API.

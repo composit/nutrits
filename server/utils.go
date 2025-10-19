@@ -58,7 +58,7 @@ func extractJSON(text string) string {
 	return ""
 }
 
-// extractNonJSON extracts the non-JSON text from Claude's response
+// extractNonJSON extracts the non-JSON text from Claude's response, filtering out markdown code fences
 func extractNonJSON(fullText, jsonPart string) string {
 	if jsonPart == "" {
 		return fullText
@@ -73,6 +73,10 @@ func extractNonJSON(fullText, jsonPart string) string {
 	beforeJSON := strings.TrimSpace(fullText[:jsonStart])
 	afterJSON := strings.TrimSpace(fullText[jsonStart+len(jsonPart):])
 
+	// Remove markdown code fences from both parts
+	beforeJSON = stripMarkdownFences(beforeJSON)
+	afterJSON = stripMarkdownFences(afterJSON)
+
 	// Combine before and after, with a separator if both exist
 	if beforeJSON != "" && afterJSON != "" {
 		return beforeJSON + "\n\n" + afterJSON
@@ -83,4 +87,26 @@ func extractNonJSON(fullText, jsonPart string) string {
 	}
 
 	return ""
+}
+
+// stripMarkdownFences removes markdown code fence markers from text
+func stripMarkdownFences(text string) string {
+	text = strings.TrimSpace(text)
+
+	// Remove opening code fences (```json, ```markdown, ```, etc.)
+	lines := strings.Split(text, "\n")
+	var cleaned []string
+
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		// Skip lines that are just code fence markers
+		if trimmed == "```" || strings.HasPrefix(trimmed, "```json") ||
+			strings.HasPrefix(trimmed, "```markdown") || strings.HasPrefix(trimmed, "```text") {
+			continue
+		}
+		cleaned = append(cleaned, line)
+	}
+
+	result := strings.Join(cleaned, "\n")
+	return strings.TrimSpace(result)
 }
