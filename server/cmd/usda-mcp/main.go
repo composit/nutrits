@@ -19,8 +19,6 @@ import (
 var (
 	// ErrUSDAAPIKeyNotSet indicates the USDA API key environment variable is not configured.
 	ErrUSDAAPIKeyNotSet = errors.New("USDA_API_KEY not set")
-	// ErrInvalidRequest indicates the request is malformed.
-	ErrInvalidRequest = errors.New("invalid request")
 )
 
 const (
@@ -31,6 +29,45 @@ const (
 	// MaxPageSize is the maximum number of search results to return.
 	MaxPageSize = 50
 )
+
+// BedrockAgentRequest represents the incoming request from Bedrock Agent.
+type BedrockAgentRequest struct {
+	MessageVersion string                            `json:"messageVersion"`
+	InputText      string                            `json:"inputText"`
+	SessionID      string                            `json:"sessionId"`
+	ActionGroup    string                            `json:"actionGroup"`
+	APIPath        string                            `json:"apiPath"`
+	HTTPMethod     string                            `json:"httpMethod"`
+	Parameters     []BedrockParameter                `json:"parameters"`
+	RequestBody    map[string]map[string]interface{} `json:"requestBody"`
+}
+
+// BedrockParameter represents a parameter in the Bedrock Agent request.
+type BedrockParameter struct {
+	Name  string `json:"name"`
+	Type  string `json:"type"`
+	Value string `json:"value"`
+}
+
+// BedrockAgentResponse represents the Lambda response to Bedrock Agent.
+type BedrockAgentResponse struct {
+	MessageVersion string                 `json:"messageVersion"`
+	Response       BedrockResponseDetails `json:"response"`
+}
+
+// BedrockResponseDetails contains the response details.
+type BedrockResponseDetails struct {
+	ActionGroup    string                            `json:"actionGroup"`
+	APIPath        string                            `json:"apiPath"`
+	HTTPMethod     string                            `json:"httpMethod"`
+	HTTPStatusCode int                               `json:"httpStatusCode"`
+	ResponseBody   map[string]BedrockResponseContent `json:"responseBody"`
+}
+
+// BedrockResponseContent contains the actual response body.
+type BedrockResponseContent struct {
+	Body string `json:"body"`
+}
 
 // USDASearchRequest represents a search request to USDA API.
 type USDASearchRequest struct {
@@ -60,23 +97,8 @@ type USDAFoodResponse struct {
 	} `json:"foodNutrients"`
 }
 
-// LambdaRequest represents the incoming Lambda request from Bedrock Agent.
-type LambdaRequest struct {
-	HTTPMethod string            `json:"httpMethod"`
-	Path       string            `json:"path"`
-	Headers    map[string]string `json:"headers"`
-	Body       string            `json:"body"`
-}
-
-// LambdaResponse represents the Lambda response to Bedrock Agent.
-type LambdaResponse struct {
-	StatusCode int               `json:"statusCode"`
-	Headers    map[string]string `json:"headers"`
-	Body       string            `json:"body"`
-}
-
 // validateConfig checks that all required environment variables are set.
-func validateConfig(ctx context.Context, logger *slog.Logger) error {
+func validateConfig(logger *slog.Logger) error {
 	apiKey := os.Getenv("USDA_API_KEY")
 	if apiKey == "" {
 		logger.Error("USDA API key not set")
@@ -90,7 +112,7 @@ func validateConfig(ctx context.Context, logger *slog.Logger) error {
 // searchFoods searches for foods in the USDA database.
 func searchFoods(ctx context.Context, logger *slog.Logger, req USDASearchRequest) (*USDASearchResponse, error) {
 	apiKey := os.Getenv("USDA_API_KEY")
-	
+
 	if req.PageSize == 0 {
 		req.PageSize = DefaultPageSize
 	}
@@ -98,7 +120,7 @@ func searchFoods(ctx context.Context, logger *slog.Logger, req USDASearchRequest
 		req.PageSize = MaxPageSize
 	}
 
-	searchURL := fmt.Sprintf("%s/foods/search?api_key=%s&query=%s&pageSize=%d", 
+	searchURL := fmt.Sprintf("%s/foods/search?api_key=%s&query=%s&pageSize=%d",
 		USDABaseURL, apiKey, req.Query, req.PageSize)
 
 	logger.Info("Searching USDA database", "query", req.Query, "pageSize", req.PageSize)
@@ -133,7 +155,7 @@ func searchFoods(ctx context.Context, logger *slog.Logger, req USDASearchRequest
 // getFoodDetails gets detailed nutrition information for a specific food.
 func getFoodDetails(ctx context.Context, logger *slog.Logger, fdcID int) (*USDAFoodResponse, error) {
 	apiKey := os.Getenv("USDA_API_KEY")
-	
+
 	detailURL := fmt.Sprintf("%s/food/%d?api_key=%s", USDABaseURL, fdcID, apiKey)
 
 	logger.Info("Getting food details", "fdcId", fdcID)
@@ -165,120 +187,97 @@ func getFoodDetails(ctx context.Context, logger *slog.Logger, fdcID int) (*USDAF
 	return &foodResp, nil
 }
 
-// handleRequest processes the incoming request from Bedrock Agent.
-func handleRequest(ctx context.Context, logger *slog.Logger, request LambdaRequest) (LambdaResponse, error) {
-	logger.Info("Processing USDA MCP request", "method", request.HTTPMethod, "path", request.Path)
+// createResponse creates a Bedrock Agent response.
+func createResponse(request BedrockAgentRequest, statusCode int, body string) BedrockAgentResponse {
+	return BedrockAgentResponse{
+		MessageVersion: "1.0",
+		Response: BedrockResponseDetails{
+			ActionGroup:    request.ActionGroup,
+			APIPath:        request.APIPath,
+			HTTPMethod:     request.HTTPMethod,
+			HTTPStatusCode: statusCode,
+			ResponseBody: map[string]BedrockResponseContent{
+				"application/json": {
+					Body: body,
+				},
+			},
+		},
+	}
+}
 
-	if err := validateConfig(ctx, logger); err != nil {
-		return LambdaResponse{
-			StatusCode: http.StatusInternalServerError,
-			Headers:    map[string]string{"Content-Type": "application/json"},
-			Body:       `{"error": "Configuration error"}`,
-		}, nil
+// handleRequest processes the incoming request from Bedrock Agent.
+func handleRequest(ctx context.Context, logger *slog.Logger, request BedrockAgentRequest) (BedrockAgentResponse, error) {
+	logger.Info("Processing USDA MCP request",
+		"method", request.HTTPMethod,
+		"apiPath", request.APIPath,
+		"actionGroup", request.ActionGroup)
+
+	if err := validateConfig(logger); err != nil {
+		return createResponse(request, http.StatusInternalServerError, `{"error": "Configuration error"}`), nil
 	}
 
-	switch request.Path {
+	switch request.APIPath {
 	case "/search":
-		if request.HTTPMethod != "POST" {
-			return LambdaResponse{
-				StatusCode: http.StatusMethodNotAllowed,
-				Headers:    map[string]string{"Content-Type": "application/json"},
-				Body:       `{"error": "Method not allowed"}`,
-			}, nil
-		}
-
+		// Extract request body
 		var searchReq USDASearchRequest
-		if err := json.Unmarshal([]byte(request.Body), &searchReq); err != nil {
-			logger.Error("Failed to unmarshal search request", "error", err)
-			return LambdaResponse{
-				StatusCode: http.StatusBadRequest,
-				Headers:    map[string]string{"Content-Type": "application/json"},
-				Body:       `{"error": "Invalid request body"}`,
-			}, nil
+		if contentJSON, ok := request.RequestBody["content"]["application/json"]; ok {
+			bodyBytes, _ := json.Marshal(contentJSON)
+			if err := json.Unmarshal(bodyBytes, &searchReq); err != nil {
+				logger.Error("Failed to parse search request", "error", err)
+				return createResponse(request, http.StatusBadRequest, `{"error": "Invalid request body"}`), nil
+			}
 		}
 
 		if searchReq.Query == "" {
-			return LambdaResponse{
-				StatusCode: http.StatusBadRequest,
-				Headers:    map[string]string{"Content-Type": "application/json"},
-				Body:       `{"error": "Query is required"}`,
-			}, nil
+			return createResponse(request, http.StatusBadRequest, `{"error": "Query is required"}`), nil
 		}
 
 		searchResp, err := searchFoods(ctx, logger, searchReq)
 		if err != nil {
 			logger.Error("Failed to search foods", "error", err)
-			return LambdaResponse{
-				StatusCode: http.StatusInternalServerError,
-				Headers:    map[string]string{"Content-Type": "application/json"},
-				Body:       `{"error": "Failed to search foods"}`,
-			}, nil
+			return createResponse(request, http.StatusInternalServerError, `{"error": "Failed to search foods"}`), nil
 		}
 
 		body, _ := json.Marshal(searchResp)
-		return LambdaResponse{
-			StatusCode: http.StatusOK,
-			Headers:    map[string]string{"Content-Type": "application/json"},
-			Body:       string(body),
-		}, nil
+		return createResponse(request, http.StatusOK, string(body)), nil
 
 	case "/food":
-		// Extract fdcId from query parameters or path
-		fdcIDStr := request.Headers["fdcId"]
-		if fdcIDStr == "" {
-			// Try to extract from path like /food/{fdcId}
-			if len(request.Path) > 6 && request.Path[:6] == "/food/" {
-				fdcIDStr = request.Path[6:]
+		// Extract fdcId from parameters
+		var fdcIDStr string
+		for _, param := range request.Parameters {
+			if param.Name == "fdcId" {
+				fdcIDStr = param.Value
+				break
 			}
 		}
 
 		if fdcIDStr == "" {
-			return LambdaResponse{
-				StatusCode: http.StatusBadRequest,
-				Headers:    map[string]string{"Content-Type": "application/json"},
-				Body:       `{"error": "fdcId is required"}`,
-			}, nil
+			return createResponse(request, http.StatusBadRequest, `{"error": "fdcId is required"}`), nil
 		}
 
 		fdcID, err := strconv.Atoi(fdcIDStr)
 		if err != nil {
-			return LambdaResponse{
-				StatusCode: http.StatusBadRequest,
-				Headers:    map[string]string{"Content-Type": "application/json"},
-				Body:       `{"error": "Invalid fdcId"}`,
-			}, nil
+			return createResponse(request, http.StatusBadRequest, `{"error": "Invalid fdcId"}`), nil
 		}
 
 		foodResp, err := getFoodDetails(ctx, logger, fdcID)
 		if err != nil {
 			logger.Error("Failed to get food details", "error", err)
-			return LambdaResponse{
-				StatusCode: http.StatusInternalServerError,
-				Headers:    map[string]string{"Content-Type": "application/json"},
-				Body:       `{"error": "Failed to get food details"}`,
-			}, nil
+			return createResponse(request, http.StatusInternalServerError, `{"error": "Failed to get food details"}`), nil
 		}
 
 		body, _ := json.Marshal(foodResp)
-		return LambdaResponse{
-			StatusCode: http.StatusOK,
-			Headers:    map[string]string{"Content-Type": "application/json"},
-			Body:       string(body),
-		}, nil
+		return createResponse(request, http.StatusOK, string(body)), nil
 
 	default:
-		return LambdaResponse{
-			StatusCode: http.StatusNotFound,
-			Headers:    map[string]string{"Content-Type": "application/json"},
-			Body:       `{"error": "Not found"}`,
-		}, nil
+		return createResponse(request, http.StatusNotFound, `{"error": "Not found"}`), nil
 	}
 }
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
-	lambda.Start(func(ctx context.Context, request LambdaRequest) (LambdaResponse, error) {
+	lambda.Start(func(ctx context.Context, request BedrockAgentRequest) (BedrockAgentResponse, error) {
 		return handleRequest(ctx, logger, request)
 	})
 }

@@ -28,14 +28,17 @@ resource "aws_iam_role_policy" "bedrock_invoke_policy" {
           "bedrock:InvokeModel",
           "bedrock:InvokeModelWithResponseStream"
         ]
-        Resource = [
-          "arn:aws:bedrock:${var.aws_region}::foundation-model/anthropic.claude-sonnet-4-5-20250929-v1:0",
-        ]
+        Resource = "*"
       },
       {
         Effect = "Allow"
         Action = [
-          "bedrock:InvokeInlineAgent"
+          "bedrock:InvokeInlineAgent",
+          "bedrock:Retrieve",
+          "bedrock:RetrieveAndGenerate",
+          "bedrock:GetFoundationModel",
+          "bedrock:GetInferenceProfile",
+          "bedrock:ListFoundationModels"
         ]
         Resource = "*"
       },

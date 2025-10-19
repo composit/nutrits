@@ -76,6 +76,29 @@ if [ $? -ne 0 ]; then
     exit 1
 fi
 
+# Build USDA MCP Lambda function
+echo "Building USDA MCP Lambda function..."
+(cd ../server/cmd/usda-mcp && nix-shell -p go zip --run 'GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go')
+
+if [ $? -ne 0 ]; then
+    echo "Error: Failed to build USDA MCP Lambda function"
+    exit 1
+fi
+
+if [ ! -f "../server/cmd/usda-mcp/bootstrap" ]; then
+    echo "Error: bootstrap binary not found"
+    exit 1
+fi
+
+nix-shell -p zip --run 'zip -j usda_mcp_function.zip ../server/cmd/usda-mcp/bootstrap'
+
+if [ $? -ne 0 ]; then
+    echo "Error: Failed to create usda_mcp_function.zip"
+    exit 1
+fi
+
+echo "USDA MCP Lambda function built successfully"
+
 # Run Terraform commands
 echo "Initializing Terraform..."
 aws-vault exec admin -- terraform init

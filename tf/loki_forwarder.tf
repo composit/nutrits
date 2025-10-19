@@ -80,5 +80,24 @@ resource "aws_cloudwatch_log_subscription_filter" "api_gateway_to_loki" {
   depends_on = [aws_lambda_permission.allow_cloudwatch_logs_api_gateway]
 }
 
+# Permission for CloudWatch Logs to invoke the Lambda (USDA MCP logs)
+resource "aws_lambda_permission" "allow_cloudwatch_logs_usda_mcp" {
+  statement_id  = "AllowExecutionFromCloudWatchLogsUSDAMCP"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.loki_forwarder.function_name
+  principal     = "logs.amazonaws.com"
+  source_arn    = "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/lambda/${aws_lambda_function.usda_mcp.function_name}:*"
+}
+
+# CloudWatch Logs subscription filter for USDA MCP logs
+resource "aws_cloudwatch_log_subscription_filter" "usda_mcp_to_loki" {
+  name            = "${var.project_name}-usda-mcp-to-loki"
+  log_group_name  = "/aws/lambda/${aws_lambda_function.usda_mcp.function_name}"
+  filter_pattern  = ""
+  destination_arn = aws_lambda_function.loki_forwarder.arn
+
+  depends_on = [aws_lambda_permission.allow_cloudwatch_logs_usda_mcp]
+}
+
 # Log group for the Loki forwarder itself (created automatically by Lambda)
-# The bedrock_processor and API gateway log groups already exist
+# The bedrock_processor, API gateway, and USDA MCP log groups already exist

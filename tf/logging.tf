@@ -82,3 +82,38 @@ output "grafana_secret_access_key" {
   sensitive   = true
   description = "Secret access key for Grafana CloudWatch integration"
 }
+
+# Create a user for CLI access to CloudWatch logs
+resource "aws_iam_user" "cloudwatch_cli_reader" {
+  name = "${var.project_name}-cloudwatch-cli-reader"
+  path = "/"
+
+  tags = {
+    Project = var.project_name
+    Purpose = "CLI CloudWatch Logs Access"
+  }
+}
+
+# Attach the CloudWatch logs reader policy to the CLI user
+resource "aws_iam_user_policy_attachment" "cli_logs_reader_attachment" {
+  user       = aws_iam_user.cloudwatch_cli_reader.name
+  policy_arn = aws_iam_policy.cloudwatch_logs_reader_policy.arn
+}
+
+# Create access key for CLI access
+resource "aws_iam_access_key" "cloudwatch_cli_key" {
+  user = aws_iam_user.cloudwatch_cli_reader.name
+}
+
+# Output the CLI access key ID
+output "cloudwatch_cli_access_key_id" {
+  value       = aws_iam_access_key.cloudwatch_cli_key.id
+  description = "Access key ID for CloudWatch CLI access"
+}
+
+# Sensitive output for the CLI secret key
+output "cloudwatch_cli_secret_access_key" {
+  value       = aws_iam_access_key.cloudwatch_cli_key.secret
+  sensitive   = true
+  description = "Secret access key for CloudWatch CLI access"
+}

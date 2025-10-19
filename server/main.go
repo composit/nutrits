@@ -66,10 +66,10 @@ const (
 
 // Handler contains dependencies for the Lambda function.
 type Handler struct {
-	db                   *sql.DB
-	bedrockClient        *bedrockruntime.Client
-	bedrockAgentClient   *bedrockagentruntime.Client
-	secretsClient        *secretsmanager.Client
+	db                 *sql.DB
+	bedrockClient      *bedrockruntime.Client
+	bedrockAgentClient *bedrockagentruntime.Client
+	secretsClient      *secretsmanager.Client
 }
 
 // MealRequest represents a request to analyze a meal's nutrition.
@@ -172,16 +172,16 @@ type ClaudeResponse struct {
 // validateConfig checks that all required environment variables are set.
 func validateConfig(logger *slog.Logger) error {
 	requiredVars := map[string]string{
-		"DB_HOST":           os.Getenv("DB_HOST"),
-		"DB_PORT":           os.Getenv("DB_PORT"),
-		"DB_USER":           os.Getenv("DB_USER"),
-		"DB_NAME":           os.Getenv("DB_NAME"),
-		"DB_SECRET_ARN":     os.Getenv("DB_SECRET_ARN"),
-		"BEDROCK_MODEL_ID":  os.Getenv("BEDROCK_MODEL_ID"),
-		"JWT_SECRET":        os.Getenv("JWT_SECRET"),
-		"AWS_REGION":        os.Getenv("AWS_REGION"),
-		"AWS_ACCOUNT_ID":    os.Getenv("AWS_ACCOUNT_ID"),
-		"PROJECT_NAME":      os.Getenv("PROJECT_NAME"),
+		"DB_HOST":          os.Getenv("DB_HOST"),
+		"DB_PORT":          os.Getenv("DB_PORT"),
+		"DB_USER":          os.Getenv("DB_USER"),
+		"DB_NAME":          os.Getenv("DB_NAME"),
+		"DB_SECRET_ARN":    os.Getenv("DB_SECRET_ARN"),
+		"BEDROCK_MODEL_ID": os.Getenv("BEDROCK_MODEL_ID"),
+		"JWT_SECRET":       os.Getenv("JWT_SECRET"),
+		"AWS_REGION":       os.Getenv("AWS_REGION"),
+		"AWS_ACCOUNT_ID":   os.Getenv("AWS_ACCOUNT_ID"),
+		"PROJECT_NAME":     os.Getenv("PROJECT_NAME"),
 	}
 
 	var missing []string
@@ -302,8 +302,13 @@ func (h *Handler) getDBPassword(ctx context.Context, logger *slog.Logger) (strin
 
 func (h *Handler) invokeNutritionAgent(ctx context.Context, logger *slog.Logger, prompt string) (string, error) {
 	logger.Info("Invoking inline nutrition agent for analysis")
-	
+
+	// Use the cross-region inference profile for inline agents
+	// Keep the full model ID (e.g., us.anthropic.claude-sonnet-4-5-20250929-v1:0)
 	modelID := os.Getenv("BEDROCK_MODEL_ID")
+
+	logger.Info("Using model ID for inline agent", "model_id", modelID)
+
 	agentInstruction := os.Getenv("AGENT_INSTRUCTION")
 	if agentInstruction == "" {
 		agentInstruction = "You are a nutrition analysis agent with access to the USDA Food Data Central database. Analyze meal descriptions and provide accurate nutritional information using the available tools."
@@ -327,7 +332,7 @@ func (h *Handler) invokeNutritionAgent(ctx context.Context, logger *slog.Logger,
 	knowledgeBases := []types.KnowledgeBase{}
 
 	// Invoke the inline agent
-	resp, err := h.bedrockAgentClient.InvokeInlineAgent(ctx, &bedrockagentruntime.InvokeInlineAgentInput{
+	input := &bedrockagentruntime.InvokeInlineAgentInput{
 		FoundationModel: &modelID,
 		Instruction:     &agentInstruction,
 		ActionGroups:    actionGroups,
@@ -335,58 +340,73 @@ func (h *Handler) invokeNutritionAgent(ctx context.Context, logger *slog.Logger,
 		InputText:       &prompt,
 		SessionId:       stringPtr("nutrition-session-" + time.Now().Format("20060102150405")),
 		EnableTrace:     boolPtr(true),
-	})
+	}
+
+	logger.Info("Invoking inline agent with configuration",
+		"model_id", modelID,
+		"action_group_count", len(actionGroups),
+		"session_id", *input.SessionId)
+
+	resp, err := h.bedrockAgentClient.InvokeInlineAgent(ctx, input)
 	if err != nil {
-		logger.Error("Failed to invoke inline agent, falling back to Claude", "error", err)
-		return h.analyzeWithUSDAData(ctx, logger, prompt)
+		logger.Error("Failed to invoke inline agent",
+			"error", err,
+			"model_id", modelID)
+		return "", fmt.Errorf("failed to invoke inline agent: %w", err)
 	}
 
 	// Process the response stream
 	var responseText strings.Builder
+	eventCount := 0
+	chunkCount := 0
+
+	stream := resp.GetStream()
+	logger.Info("Stream obtained, processing events")
+
 	for {
-		event, ok := <-resp.GetStream().Events()
+		event, ok := <-stream.Events()
 		if !ok {
+			// Check for stream error
+			if err := stream.Err(); err != nil {
+				logger.Error("Stream error occurred",
+					"error", err)
+				return "", fmt.Errorf("stream error: %w", err)
+			}
+			logger.Info("Event stream closed", "total_events", eventCount, "chunks_received", chunkCount)
 			break
 		}
+		eventCount++
 
 		switch v := event.(type) {
 		case *types.InlineAgentResponseStreamMemberChunk:
+			chunkCount++
 			if v.Value.Bytes != nil {
+				logger.Info("Received chunk", "chunk_number", chunkCount, "bytes_length", len(v.Value.Bytes), "content", string(v.Value.Bytes))
 				responseText.Write(v.Value.Bytes)
+			} else {
+				logger.Warn("Received chunk with nil bytes", "chunk_number", chunkCount)
 			}
 		case *types.InlineAgentResponseStreamMemberTrace:
-			logger.Debug("Agent trace", "trace", v.Value)
+			// Log detailed trace information
+			traceJSON, _ := json.Marshal(v.Value)
+			logger.Info("Agent trace event", "msg", string(traceJSON))
+		case *types.InlineAgentResponseStreamMemberReturnControl:
+			logger.Info("Agent return control event", "invocation_id", v.Value.InvocationId)
+		case *types.InlineAgentResponseStreamMemberFiles:
+			logger.Info("Agent files event")
 		default:
-			logger.Debug("Unknown response event type", "type", fmt.Sprintf("%T", v))
+			logger.Info("Unknown response event type", "type", fmt.Sprintf("%T", v))
 		}
 	}
 
 	result := responseText.String()
 	if result == "" {
-		logger.Error("Received empty response from inline agent, falling back to Claude")
-		return h.analyzeWithUSDAData(ctx, logger, prompt)
+		logger.Error("Received empty response from inline agent")
+		return "", errors.New("inline agent returned empty response")
 	}
 
 	logger.Info("Inline agent response received successfully")
 	return result, nil
-}
-
-func (h *Handler) analyzeWithUSDAData(ctx context.Context, logger *slog.Logger, prompt string) (string, error) {
-	// Enhanced prompt to work with USDA nutrition data
-	enhancedPrompt := fmt.Sprintf(`%s
-
-You are a nutrition analysis expert. Please analyze the meal description and provide accurate nutritional information.
-
-If you need to look up specific foods, you can search for them using common food names. For example:
-- "chicken breast" for chicken breast meat
-- "brown rice" for brown rice
-- "broccoli" for broccoli
-- "apple" for apple
-
-Provide your analysis in the exact JSON format requested, using your knowledge of nutrition data and making reasonable estimates based on typical serving sizes.`, prompt)
-
-	// Fall back to the original Claude invocation method
-	return h.invokeClaude(ctx, logger, enhancedPrompt)
 }
 
 // getUSDAActionSchema returns the OpenAPI schema for USDA nutrition tools
@@ -395,12 +415,15 @@ func getUSDAActionSchema() string {
 		"openapi": "3.0.0",
 		"info": {
 			"title": "USDA Nutrition API",
-			"version": "1.0.0"
+			"version": "1.0.0",
+			"description": "API for accessing USDA Food Data Central nutrition database"
 		},
 		"paths": {
 			"/search": {
 				"post": {
+					"operationId": "searchFoods",
 					"summary": "Search for food items in USDA database",
+					"description": "Search for food items by name or keyword in the USDA Food Data Central database",
 					"requestBody": {
 						"required": true,
 						"content": {
@@ -410,11 +433,11 @@ func getUSDAActionSchema() string {
 									"properties": {
 										"query": {
 											"type": "string",
-											"description": "Food search query"
+											"description": "Food search query (e.g., 'chicken breast', 'apple', 'brown rice')"
 										},
 										"pageSize": {
 											"type": "integer",
-											"description": "Number of results to return"
+											"description": "Number of results to return (default: 5)"
 										}
 									},
 									"required": ["query"]
@@ -424,7 +447,7 @@ func getUSDAActionSchema() string {
 					},
 					"responses": {
 						"200": {
-							"description": "Search results",
+							"description": "Search results containing matching food items",
 							"content": {
 								"application/json": {
 									"schema": {
@@ -435,9 +458,9 @@ func getUSDAActionSchema() string {
 												"items": {
 													"type": "object",
 													"properties": {
-														"fdcId": {"type": "integer"},
-														"description": {"type": "string"},
-														"dataType": {"type": "string"}
+														"fdcId": {"type": "integer", "description": "FDC ID of the food item"},
+														"description": {"type": "string", "description": "Description of the food item"},
+														"dataType": {"type": "string", "description": "Type of food data"}
 													}
 												}
 											}
@@ -451,12 +474,15 @@ func getUSDAActionSchema() string {
 			},
 			"/food": {
 				"get": {
+					"operationId": "getFoodDetails",
 					"summary": "Get detailed nutrition information for a food item",
+					"description": "Retrieve complete nutritional data for a specific food item by its FDC ID",
 					"parameters": [
 						{
 							"name": "fdcId",
 							"in": "header",
 							"required": true,
+							"description": "The FDC ID of the food item to retrieve",
 							"schema": {
 								"type": "string"
 							}
@@ -464,27 +490,29 @@ func getUSDAActionSchema() string {
 					],
 					"responses": {
 						"200": {
-							"description": "Food nutrition details",
+							"description": "Detailed nutrition information for the food item",
 							"content": {
 								"application/json": {
 									"schema": {
 										"type": "object",
 										"properties": {
-											"fdcId": {"type": "integer"},
-											"description": {"type": "string"},
+											"fdcId": {"type": "integer", "description": "FDC ID of the food item"},
+											"description": {"type": "string", "description": "Description of the food item"},
 											"foodNutrients": {
 												"type": "array",
+												"description": "List of nutrients and their amounts",
 												"items": {
 													"type": "object",
 													"properties": {
 														"nutrient": {
 															"type": "object",
+															"description": "Nutrient information",
 															"properties": {
-																"name": {"type": "string"},
-																"unitName": {"type": "string"}
+																"name": {"type": "string", "description": "Name of the nutrient"},
+																"unitName": {"type": "string", "description": "Unit of measurement"}
 															}
 														},
-														"amount": {"type": "number"}
+														"amount": {"type": "number", "description": "Amount of the nutrient"}
 													}
 												}
 											}
@@ -499,52 +527,6 @@ func getUSDAActionSchema() string {
 		}
 	}`
 }
-
-func (h *Handler) invokeClaude(ctx context.Context, logger *slog.Logger, prompt string) (string, error) {
-	modelID := os.Getenv("BEDROCK_MODEL_ID")
-	logger.Info("Invoking Bedrock model", "model_id", modelID)
-
-	request := ClaudeRequest{
-		AnthropicVersion: "bedrock-2023-05-31",
-		MaxTokens:        MaxTokens,
-		Messages: []ClaudeMessage{
-			{
-				Role:    "user",
-				Content: prompt,
-			},
-		},
-	}
-
-	body, err := json.Marshal(request)
-	if err != nil {
-		return "", fmt.Errorf("failed to marshal request: %w", err)
-	}
-
-	resp, err := h.bedrockClient.InvokeModel(ctx, &bedrockruntime.InvokeModelInput{
-		ModelId:     &modelID,
-		Body:        body,
-		ContentType: stringPtr("application/json"),
-		Accept:      stringPtr("application/json"),
-	})
-	if err != nil {
-		return "", fmt.Errorf("failed to invoke model: %w", err)
-	}
-
-	var response ClaudeResponse
-	if unmarshalErr := json.Unmarshal(resp.Body, &response); unmarshalErr != nil {
-		logger.Error("Failed to unmarshal Bedrock response", "error", unmarshalErr)
-		return "", fmt.Errorf("failed to unmarshal response: %w", unmarshalErr)
-	}
-
-	if len(response.Content) == 0 {
-		logger.Error("Received empty response from Claude")
-		return "", ErrEmptyClaudeResponse
-	}
-
-	logger.Info("Bedrock response received successfully")
-	return response.Content[0].Text, nil
-}
-
 
 func (h *Handler) handleRequest(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
 	// Extract correlation ID from headers
@@ -634,7 +616,7 @@ func (h *Handler) withAuth(ctx context.Context, logger *slog.Logger, request *ev
 	return handler(ctx, logger, request)
 }
 
-func (h *Handler) register(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+func (h *Handler) register(_ context.Context, logger *slog.Logger, _ *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
 	logger.Info("Registration attempt blocked - registration closed")
 
 	return events.APIGatewayProxyResponse{
@@ -643,7 +625,7 @@ func (h *Handler) register(ctx context.Context, logger *slog.Logger, request *ev
 	}, nil
 }
 
-func (h *Handler) login(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+func (h *Handler) login(_ context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
 	logger.Info("User login attempt")
 
 	var userReq UserRequest
@@ -671,7 +653,6 @@ func (h *Handler) login(ctx context.Context, logger *slog.Logger, request *event
 		FROM users WHERE email = $1`,
 		userReq.Email,
 	).Scan(&user.ID, &user.Email, &passwordHash, &user.FirstName, &user.LastName, &user.CreatedAt)
-
 	if err != nil {
 		if err == sql.ErrNoRows {
 			logger.Warn("Login attempt with non-existent email", "email", userReq.Email)
@@ -805,7 +786,7 @@ Make your best estimate based on typical serving sizes and common preparations i
 				"Access-Control-Allow-Origin": "*",
 				"Content-Type":                "application/json",
 			},
-			Body: jsonString(map[string]interface{}{
+			Body: jsonString(map[string]any{
 				"error":          "Claude did not return structured data",
 				"claude_message": response,
 			}),
@@ -868,7 +849,7 @@ Make your best estimate based on typical serving sizes and common preparations i
 
 	logger.Info("Meal analysis completed successfully", "meal_id", mealID)
 
-	responseBody := map[string]interface{}{
+	responseBody := map[string]any{
 		"id":             mealID,
 		"correlation_id": correlationID,
 		"eaten_at":       mealReq.EatenAt,
@@ -1090,9 +1071,9 @@ func (h *Handler) chatMealHistory(ctx context.Context, logger *slog.Logger, requ
 	}
 
 	// Create meal summary for Claude
-	mealSummary := make([]map[string]interface{}, len(meals))
+	mealSummary := make([]map[string]any, len(meals))
 	for i, meal := range meals {
-		mealSummary[i] = map[string]interface{}{
+		mealSummary[i] = map[string]any{
 			"description": meal.MealDescription,
 			"eaten_at":    meal.EatenAt,
 			"nutrition":   meal.Nutrition,
@@ -1133,15 +1114,15 @@ Please analyze the meal history and provide helpful insights to answer the user'
 			"Access-Control-Allow-Origin": "*",
 			"Content-Type":                "application/json",
 		},
-		Body: jsonString(map[string]interface{}{
-			"question": chatReq.Question,
-			"response": response,
+		Body: jsonString(map[string]any{
+			"question":       chatReq.Question,
+			"response":       response,
 			"meals_analyzed": len(meals),
 		}),
 	}, nil
 }
 
-func jsonString(v interface{}) string {
+func jsonString(v any) string {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return "{}"
@@ -1220,13 +1201,12 @@ func validateJWT(tokenString string) (int, error) {
 		return 0, errors.New("JWT_SECRET not set")
 	}
 
-	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
+	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (any, error) {
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 		}
 		return []byte(jwtSecret), nil
 	})
-
 	if err != nil {
 		return 0, err
 	}
@@ -1238,12 +1218,6 @@ func validateJWT(tokenString string) (int, error) {
 	}
 
 	return 0, ErrInvalidToken
-}
-
-// hashPassword hashes a password using bcrypt
-func hashPassword(password string) (string, error) {
-	bytes, err := bcrypt.GenerateFromPassword([]byte(password), 14)
-	return string(bytes), err
 }
 
 // checkPasswordHash checks if a password matches a hash

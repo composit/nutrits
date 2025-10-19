@@ -4,7 +4,7 @@ resource "aws_lambda_function" "bedrock_processor" {
   role            = aws_iam_role.bedrock_lambda_role.arn
   handler         = "bootstrap"
   runtime         = "provided.al2023"
-  timeout         = 30
+  timeout         = 120
   memory_size     = 512
   source_code_hash = filebase64sha256("${path.module}/lambda_function.zip")
 
@@ -21,6 +21,7 @@ resource "aws_lambda_function" "bedrock_processor" {
       DB_PORT          = aws_rds_cluster.aurora_cluster.port
       DB_SECRET_ARN    = aws_secretsmanager_secret.db_password.arn
       BEDROCK_MODEL_ID = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+
       JWT_SECRET       = var.jwt_secret
       AWS_ACCOUNT_ID   = data.aws_caller_identity.current.account_id
       PROJECT_NAME     = var.project_name
@@ -77,6 +78,15 @@ resource "aws_iam_role" "usda_mcp_lambda_role" {
 resource "aws_iam_role_policy_attachment" "usda_mcp_lambda_basic_execution" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
   role       = aws_iam_role.usda_mcp_lambda_role.name
+}
+
+# Allow Bedrock to invoke the USDA MCP Lambda function
+resource "aws_lambda_permission" "allow_bedrock" {
+  statement_id  = "AllowBedrockInvoke"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.usda_mcp.function_name
+  principal     = "bedrock.amazonaws.com"
+  source_account = data.aws_caller_identity.current.account_id
 }
 
 resource "aws_iam_role_policy" "lambda_rds_policy" {

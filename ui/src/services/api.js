@@ -15,7 +15,7 @@ function generateUUID() {
 // Create axios instance with base configuration
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'https://your-api-gateway-url.amazonaws.com/prod',
-  timeout: 30000, // 30 seconds for AI analysis
+  timeout: 130000, // 130 seconds for AI analysis (Lambda timeout is 120s)
   headers: {
     'Content-Type': 'application/json',
   }
@@ -56,9 +56,19 @@ api.interceptors.response.use(
   (error) => {
     const correlationId = error.config?.metadata?.correlationId || 'unknown'
     console.error(`[${correlationId}] API Response Error:`, error.response?.data || error.message)
-    
+
     // Handle different error types
-    if (error.response?.status === 400) {
+    if (error.response?.status === 401) {
+      // Token expired or invalid - clear auth state and redirect to login
+      localStorage.removeItem('auth_token')
+      localStorage.removeItem('auth_user')
+      error.message = 'Your session has expired. Please log in again.'
+
+      // Redirect to login page if not already there
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login'
+      }
+    } else if (error.response?.status === 400) {
       error.message = 'Invalid request. Please check your input.'
     } else if (error.response?.status === 500) {
       error.message = 'Server error. Please try again later.'
@@ -67,7 +77,7 @@ api.interceptors.response.use(
     } else if (!error.response) {
       error.message = 'Network error. Please check your connection.'
     }
-    
+
     return Promise.reject(error)
   }
 )
