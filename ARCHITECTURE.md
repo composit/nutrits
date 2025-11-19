@@ -2,7 +2,7 @@
 
 ## Overview
 
-Nutrits is a serverless nutrition tracking application built on AWS. It uses AI (Claude via AWS Bedrock) with access to the USDA nutrition database to analyze meals and provide detailed nutritional information.
+Nutrits is a serverless nutrition tracking application built on AWS. It uses AI (via AWS Bedrock) with access to the USDA nutrition database to analyze meals and provide detailed nutritional information.
 
 ## System Architecture
 

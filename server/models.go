@@ -16,8 +16,8 @@ import (
 var (
 	// ErrSecretARNNotSet indicates the DB_SECRET_ARN environment variable is not configured.
 	ErrSecretARNNotSet = errors.New("DB_SECRET_ARN not set")
-	// ErrEmptyClaudeResponse indicates Claude returned an empty response.
-	ErrEmptyClaudeResponse = errors.New("empty response from Claude")
+	// ErrEmptyAgentResponse indicates the agent returned an empty response.
+	ErrEmptyAgentResponse = errors.New("empty response from agent")
 	// ErrInvalidToken indicates the JWT token is invalid.
 	ErrInvalidToken = errors.New("invalid token")
 	// ErrUnauthorized indicates the request lacks valid authentication.
@@ -28,7 +28,7 @@ var (
 
 // Constants
 const (
-	// MaxTokens is the maximum number of tokens for Claude requests.
+	// MaxTokens is the maximum number of tokens for agent requests.
 	MaxTokens = 2000
 	// MealHistoryLimit is the maximum number of meals to return in history.
 	MealHistoryLimit = 20
@@ -137,21 +137,21 @@ type MealAnalysis struct {
 	ID              int             `json:"id"`
 }
 
-// ClaudeRequest represents a request to Claude AI service.
-type ClaudeRequest struct {
-	Messages         []ClaudeMessage `json:"messages"`
-	AnthropicVersion string          `json:"anthropic_version"`
-	MaxTokens        int             `json:"max_tokens"`
+// AgentRequest represents a request to the AI agent service.
+type AgentRequest struct {
+	Messages         []AgentMessage `json:"messages"`
+	AnthropicVersion string         `json:"anthropic_version"`
+	MaxTokens        int            `json:"max_tokens"`
 }
 
-// ClaudeMessage represents a message in a Claude conversation.
-type ClaudeMessage struct {
+// AgentMessage represents a message in an agent conversation.
+type AgentMessage struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
 }
 
-// ClaudeResponse represents a response from Claude AI service.
-type ClaudeResponse struct {
+// AgentResponse represents a response from the AI agent service.
+type AgentResponse struct {
 	Content []struct {
 		Text string `json:"text"`
 	} `json:"content"`

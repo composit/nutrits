@@ -63,10 +63,10 @@
           <button @click="clearResult" class="close-button">✕</button>
         </div>
 
-        <!-- Claude's Message (if present) -->
-        <div v-if="analysisResult.claude_message" class="claude-message">
-          <h4>🤖 Claude's Message</h4>
-          <p>{{ analysisResult.claude_message }}</p>
+        <!-- AI Agent's Message (if present) -->
+        <div v-if="analysisResult.agent_message" class="agent-message">
+          <h4>🤖 AI Message</h4>
+          <p>{{ analysisResult.agent_message }}</p>
         </div>
         
         <div class="analysis-text">
@@ -181,11 +181,11 @@ export default {
         }, 5000)
         
       } catch (err) {
-        // Check if Claude returned a message without structured data
-        if (err.response?.data?.claude_message) {
+        // Check if agent returned a message without structured data
+        if (err.response?.data?.agent_message) {
           analysisResult.value = {
-            claude_message: err.response.data.claude_message,
-            analysis: "Claude was unable to provide structured nutritional data for this input.",
+            agent_message: err.response.data.agent_message,
+            analysis: "The AI agent was unable to provide structured nutritional data for this input.",
             nutrition: null
           }
         } else {
@@ -420,7 +420,7 @@ export default {
   transform: scale(1.1);
 }
 
-.claude-message {
+.agent-message {
   margin-bottom: 1.5rem;
   padding: 1rem;
   background: linear-gradient(135deg, #fff5e6 0%, #ffe6cc 100%);
@@ -428,13 +428,13 @@ export default {
   border: 1px solid #ffd199;
 }
 
-.claude-message h4 {
+.agent-message h4 {
   font-size: 1.1rem;
   color: #b8860b;
   margin-bottom: 0.5rem;
 }
 
-.claude-message p {
+.agent-message p {
   color: #996633;
   line-height: 1.6;
   margin: 0;

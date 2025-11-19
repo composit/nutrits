@@ -1,7 +1,7 @@
 <template>
   <div class="meal-history-chat">
     <div class="chat-header">
-      <h2 class="chat-title">🤖 Ask Claude About Your Meals</h2>
+      <h2 class="chat-title">🤖 Ask AI About Your Meals</h2>
       <p class="chat-subtitle">Get insights and analysis about your eating patterns</p>
     </div>
     
@@ -22,7 +22,7 @@
           :class="{ 'loading': isLoading }"
         >
           <span v-if="isLoading" class="loading-spinner"></span>
-          {{ isLoading ? 'Analyzing...' : '🔍 Ask Claude' }}
+          {{ isLoading ? 'Analyzing...' : '🔍 Ask AI' }}
         </button>
       </div>
       
@@ -32,14 +32,14 @@
       
       <div v-if="response" class="response-section">
         <div class="response-header">
-          <h3>Claude's Analysis</h3>
+          <h3>AI Analysis</h3>
           <button @click="clearResponse" class="clear-button">✕</button>
         </div>
         <div class="response-content">
           <div class="user-question">
             <strong>Your question:</strong> {{ lastQuestion }}
           </div>
-          <div class="claude-response">
+          <div class="agent-response">
             {{ response }}
           </div>
         </div>
@@ -82,7 +82,7 @@ export default {
           question: question.value.trim()
         })
         
-        // Extract the response text (Claude's analysis)
+        // Extract the response text (agent's analysis)
         if (result.data.response) {
           response.value = result.data.response
         } else {
@@ -282,7 +282,7 @@ export default {
   color: #333;
 }
 
-.claude-response {
+.agent-response {
   color: #444;
   line-height: 1.6;
   white-space: pre-wrap;

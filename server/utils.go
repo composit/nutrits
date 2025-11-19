@@ -58,7 +58,7 @@ func extractJSON(text string) string {
 	return ""
 }
 
-// extractNonJSON extracts the non-JSON text from Claude's response, filtering out markdown code fences
+// extractNonJSON extracts the non-JSON text from the agent's response, filtering out markdown code fences
 func extractNonJSON(fullText, jsonPart string) string {
 	if jsonPart == "" {
 		return fullText

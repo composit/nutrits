@@ -112,10 +112,10 @@ export const fetchMealHistory = () => {
 }
 
 /**
- * Chat about meal history with Claude
+ * Chat about meal history with AI agent
  * @param {Object} chatData - Chat request data
  * @param {string} chatData.question - Question about meal history
- * @returns {Promise} - Claude's analysis response
+ * @returns {Promise} - AI agent's analysis response
  */
 export const chatMealHistory = (chatData) => {
   return api.post('/chat-meals', chatData)

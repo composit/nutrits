@@ -1,6 +1,6 @@
 # Nutrits
 
-A nutrition tracking application powered by AI. Track your meals, get detailed nutritional analysis, and gain insights into your eating habits using AWS Bedrock and Claude AI with USDA nutrition data.
+A nutrition tracking application powered by AI. Track your meals, get detailed nutritional analysis, and gain insights into your eating habits using AWS Bedrock AI with USDA nutrition data.
 
 ## Features
 

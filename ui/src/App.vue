@@ -42,7 +42,7 @@
 
       <footer class="footer">
         <div class="container">
-          <p>&copy; 2024 Nutrits. Powered by AWS Bedrock & Claude AI.</p>
+          <p>&copy; 2024 Nutrits. Powered by AWS Bedrock AI.</p>
         </div>
       </footer>
     </div>

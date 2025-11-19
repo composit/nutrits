@@ -5,7 +5,7 @@ A Vue.js frontend for the Nutrits nutrition tracking application. Built with Vue
 ## Features
 
 - 🥗 **Meal Analysis Form**: Simple textarea for describing meals
-- 🤖 **AI-Powered Analysis**: Uses AWS Bedrock and Claude AI for nutritional analysis
+- 🤖 **AI-Powered Analysis**: Uses AWS Bedrock AI for nutritional analysis
 - 📊 **Nutrition Display**: Shows calories, macros, and micronutrients
 - 📚 **Meal History**: View previously analyzed meals
 - 📱 **Responsive Design**: Works on desktop and mobile devices

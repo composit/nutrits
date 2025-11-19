@@ -112,7 +112,7 @@ Make your best estimate based on typical serving sizes and common preparations i
 	logger.Info("Invoking nutrition agent for analysis")
 	response, err := h.invokeNutritionAgent(ctx, logger, prompt)
 	if err != nil {
-		logger.Error("Failed to invoke Claude", "error", err)
+		logger.Error("Failed to invoke agent", "error", err)
 
 		return events.APIGatewayProxyResponse{
 			StatusCode: StatusInternalError,
@@ -120,20 +120,20 @@ Make your best estimate based on typical serving sizes and common preparations i
 		}, nil
 	}
 
-	logger.Info("Claude analysis completed successfully")
-	logger.Info("Full Claude response", "response", response)
+	logger.Info("Agent analysis completed successfully")
+	logger.Info("Full agent response", "response", response)
 
 	var analysisResult struct {
 		Analysis  string          `json:"analysis"`
 		Nutrition NutritionalData `json:"nutrition"`
 	}
 
-	// Extract JSON from Claude's response (it might include explanatory text before the JSON)
+	// Extract JSON from agent's response (it might include explanatory text before the JSON)
 	jsonResponse := extractJSON(response)
 	nonJSONText := extractNonJSON(response, jsonResponse)
 
 	if jsonResponse == "" {
-		logger.Error("No JSON found in Claude response", "response", response)
+		logger.Error("No JSON found in agent response", "response", response)
 		return events.APIGatewayProxyResponse{
 			StatusCode: StatusOK,
 			Headers: map[string]string{
@@ -141,15 +141,15 @@ Make your best estimate based on typical serving sizes and common preparations i
 				"Content-Type":                "application/json",
 			},
 			Body: jsonString(map[string]any{
-				"error":          "Claude did not return structured data",
-				"claude_message": response,
+				"error":         "Agent did not return structured data",
+				"agent_message": response,
 			}),
 		}, nil
 	}
 
-	logger.Info("Extracted JSON from Claude response", "json", jsonResponse)
+	logger.Info("Extracted JSON from agent response", "json", jsonResponse)
 	if nonJSONText != "" {
-		logger.Info("Non-JSON text from Claude", "text", nonJSONText)
+		logger.Info("Non-JSON text from agent", "text", nonJSONText)
 	}
 
 	if unmarshalErr := json.Unmarshal([]byte(jsonResponse), &analysisResult); unmarshalErr != nil {
@@ -211,9 +211,9 @@ Make your best estimate based on typical serving sizes and common preparations i
 		"nutrition":      analysisResult.Nutrition,
 	}
 
-	// Include Claude's non-JSON message if present
+	// Include agent's non-JSON message if present
 	if nonJSONText != "" {
-		responseBody["claude_message"] = nonJSONText
+		responseBody["agent_message"] = nonJSONText
 	}
 
 	return events.APIGatewayProxyResponse{
@@ -421,7 +421,7 @@ func (h *Handler) chatMealHistory(ctx context.Context, logger *slog.Logger, requ
 		}, nil
 	}
 
-	// Create meal summary for Claude
+	// Create meal summary for agent
 	mealSummary := make([]map[string]any, len(meals))
 	for i, meal := range meals {
 		mealSummary[i] = map[string]any{
@@ -432,7 +432,7 @@ func (h *Handler) chatMealHistory(ctx context.Context, logger *slog.Logger, requ
 		}
 	}
 
-	// Create comprehensive prompt for Claude
+	// Create comprehensive prompt for agent
 	mealData, _ := json.MarshalIndent(mealSummary, "", "  ")
 	prompt := fmt.Sprintf(`Here is a user's meal history data followed by their question about it:
 
@@ -446,7 +446,7 @@ Please analyze the meal history and provide helpful insights to answer the user'
 	logger.Info("Invoking nutrition agent for meal history chat analysis", "question_length", len(chatReq.Question), "meals_count", len(meals))
 	response, err := h.invokeNutritionAgent(ctx, logger, prompt)
 	if err != nil {
-		logger.Error("Failed to invoke Claude for chat", "error", err)
+		logger.Error("Failed to invoke agent for chat", "error", err)
 		return events.APIGatewayProxyResponse{
 			StatusCode: StatusInternalError,
 			Headers: map[string]string{
@@ -457,7 +457,7 @@ Please analyze the meal history and provide helpful insights to answer the user'
 		}, nil
 	}
 
-	logger.Info("Claude meal history chat analysis completed successfully")
+	logger.Info("Agent meal history chat analysis completed successfully")
 
 	return events.APIGatewayProxyResponse{
 		StatusCode: StatusOK,
