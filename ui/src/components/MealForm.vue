@@ -58,8 +58,11 @@
 
       <!-- Analysis Result -->
       <div v-if="analysisResult" class="analysis-result">
-        <h3 class="result-title">📊 Nutritional Analysis</h3>
-        
+        <div class="result-header">
+          <h3 class="result-title">📊 Nutritional Analysis</h3>
+          <button @click="clearResult" class="close-button">✕</button>
+        </div>
+
         <!-- Claude's Message (if present) -->
         <div v-if="analysisResult.claude_message" class="claude-message">
           <h4>🤖 Claude's Message</h4>
@@ -170,12 +173,11 @@ export default {
         })
         analysisResult.value = response.data
         emit('meal-analyzed', response.data)
-        
-        // Clear form after successful analysis
+
+        // Clear form fields after successful analysis
         setTimeout(() => {
           mealDescription.value = ''
           mealDateTime.value = getCurrentDateTime()
-          analysisResult.value = null
         }, 5000)
         
       } catch (err) {
@@ -195,6 +197,11 @@ export default {
       }
     }
 
+    const clearResult = () => {
+      analysisResult.value = null
+      error.value = ''
+    }
+
     return {
       mealDescription,
       mealDateTime,
@@ -202,7 +209,8 @@ export default {
       isLoading,
       analysisResult,
       error,
-      analyzeMeal
+      analyzeMeal,
+      clearResult
     }
   }
 }
@@ -374,12 +382,42 @@ export default {
   border: 1px solid #e1e8ff;
 }
 
+.result-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
 .result-title {
   font-size: 1.5rem;
   font-weight: bold;
   color: #333;
-  margin-bottom: 1rem;
-  text-align: center;
+  margin: 0;
+}
+
+.close-button {
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid #e1e8ff;
+  border-radius: 8px;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 1.25rem;
+  color: #666;
+  transition: all 0.2s ease;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.close-button:hover {
+  background: #fff;
+  color: #c33;
+  border-color: #fcc;
+  transform: scale(1.1);
 }
 
 .claude-message {
