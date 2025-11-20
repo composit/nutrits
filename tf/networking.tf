@@ -103,14 +103,6 @@ resource "aws_security_group" "aurora_sg" {
     security_groups = [aws_security_group.lambda_sg.id]
   }
 
-  ingress {
-    from_port       = 5432
-    to_port         = 5432
-    protocol        = "tcp"
-    security_groups = [aws_security_group.eic_sg.id]
-    description     = "Allow access from EC2 Instance Connect Endpoint"
-  }
-
   egress {
     from_port   = 0
     to_port     = 0
@@ -187,33 +179,5 @@ resource "aws_vpc_endpoint" "secretsmanager" {
 
   tags = {
     Name = "${var.project_name}-secretsmanager-endpoint"
-  }
-}
-
-# Security group for EC2 Instance Connect Endpoint
-resource "aws_security_group" "eic_sg" {
-  name        = "${var.project_name}-eic-sg"
-  description = "Security group for EC2 Instance Connect Endpoint"
-  vpc_id      = aws_vpc.main.id
-
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = {
-    Name = "${var.project_name}-eic-sg"
-  }
-}
-
-# EC2 Instance Connect Endpoint
-resource "aws_ec2_instance_connect_endpoint" "main" {
-  subnet_id          = aws_subnet.private[0].id
-  security_group_ids = [aws_security_group.eic_sg.id]
-
-  tags = {
-    Name = "${var.project_name}-eic-endpoint"
   }
 }
