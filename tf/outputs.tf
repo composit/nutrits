@@ -120,3 +120,28 @@ output "eic_endpoint_id" {
   description = "ID of the EC2 Instance Connect Endpoint"
   value       = aws_ec2_instance_connect_endpoint.main.id
 }
+
+output "aurora_instance_endpoint" {
+  description = "Endpoint of the Aurora instance"
+  value       = aws_rds_cluster_instance.aurora_instance.endpoint
+}
+
+output "aurora_instance_id" {
+  description = "Identifier of the Aurora instance"
+  value       = aws_rds_cluster_instance.aurora_instance.identifier
+}
+
+output "aurora_security_group_id" {
+  description = "Security group ID for Aurora"
+  value       = aws_security_group.aurora_sg.id
+}
+
+output "db_subnet_ids" {
+  description = "Subnet IDs for the database"
+  value       = aws_db_subnet_group.aurora_subnet_group.subnet_ids
+}
+
+output "bastion_instance_id" {
+  description = "Instance ID of the bastion host"
+  value       = aws_instance.bastion.id
+}
