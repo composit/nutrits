@@ -59,17 +59,25 @@ First, SSH to the bastion:
 ssh ec2-user@$(terraform output -raw bastion_public_ip)
 ```
 
-Then, on the bastion, connect to the database:
+Then, on the bastion, create connection configuration files in your home directory:
 
-```bash
-psql -h <database-endpoint> -U <username> -d nutritsdb
-# Enter password when prompted
+.pgpass
+```
+<hostname>:<port>:<dbname>:<username>:<password>
+```
+.pg_service.conf
+```ini
+# nutrits db
+[nutrits]
+host=<database-endpoint>
+port=<port>
+user=<username>
+dbname=<password>
 ```
 
-Or use `PGPASSWORD` to avoid the password prompt:
 
 ```bash
-PGPASSWORD='<password>' psql -h <database-endpoint> -U <username> -d nutritsdb
+psql service=nutrits
 ```
 
 To get the database endpoint:

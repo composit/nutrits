@@ -103,6 +103,8 @@ echo "USDA MCP Lambda function built successfully"
 echo "Initializing Terraform..."
 aws-vault exec admin -- terraform init
 
+aws-vault exec admin -- terraform import aws_security_group_rule.aurora_from_lambda <sg-id>_ingress_tcp_5432_5432_<sg-id>
+
 echo "Planning deployment..."
 aws-vault exec admin -- terraform plan
 
