@@ -96,13 +96,6 @@ resource "aws_security_group" "aurora_sg" {
   description = "Security group for Aurora database"
   vpc_id      = aws_vpc.main.id
 
-  ingress {
-    from_port       = 5432
-    to_port         = 5432
-    protocol        = "tcp"
-    security_groups = [aws_security_group.lambda_sg.id]
-  }
-
   egress {
     from_port   = 0
     to_port     = 0
@@ -113,6 +106,17 @@ resource "aws_security_group" "aurora_sg" {
   tags = {
     Name = "${var.project_name}-aurora-sg"
   }
+}
+
+# Allow Lambda to access Aurora
+resource "aws_security_group_rule" "aurora_from_lambda" {
+  type                     = "ingress"
+  from_port                = 5432
+  to_port                  = 5432
+  protocol                 = "tcp"
+  source_security_group_id = aws_security_group.lambda_sg.id
+  security_group_id        = aws_security_group.aurora_sg.id
+  description              = "Allow PostgreSQL access from Lambda"
 }
 
 # Security group for VPC endpoints

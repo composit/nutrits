@@ -116,54 +116,55 @@ output "deployment_info" {
   }
 }
 
-# Tailscale bastion outputs
-output "tailscale_bastion_instance_id" {
-  description = "Instance ID of the Tailscale bastion"
-  value       = aws_instance.tailscale_bastion.id
+# Bastion outputs
+output "bastion_instance_id" {
+  description = "Instance ID of the database bastion"
+  value       = aws_instance.bastion.id
 }
 
-output "tailscale_bastion_public_ip" {
-  description = "Public IP of the Tailscale bastion"
-  value       = aws_instance.tailscale_bastion.public_ip
+output "bastion_public_ip" {
+  description = "Public IP of the database bastion"
+  value       = aws_instance.bastion.public_ip
 }
 
-output "tailscale_setup_instructions" {
-  description = "Instructions for setting up Tailscale access to the database"
+output "database_access_instructions" {
+  description = "Instructions for accessing the database via bastion"
   value       = <<-EOT
-    Tailscale Database Access Setup
-    ================================
+    Database Access via Bastion
+    ============================
 
-    1. Connect to the bastion instance:
-       aws ssm start-session --target ${aws_instance.tailscale_bastion.id}
+    Step 1: SSH to the bastion
+    ---------------------------
+    ssh ec2-user@${aws_instance.bastion.public_ip}
 
-       Or via SSH:
-       ssh ec2-user@${aws_instance.tailscale_bastion.public_ip}
+    Or via AWS Systems Manager:
+    aws ssm start-session --target ${aws_instance.bastion.id}
 
-    2. On the bastion, run:
-       sudo tailscale up --advertise-routes=${var.vpc_cidr} --accept-routes
 
-    3. Authenticate via the URL provided
+    Step 2: Connect to the database
+    --------------------------------
+    Get credentials from Secrets Manager (run locally):
+    aws secretsmanager get-secret-value --secret-id ${aws_secretsmanager_secret.db_password.id} --query SecretString --output text | jq -r '.username, .password'
 
-    4. In Tailscale admin console (https://login.tailscale.com/admin/machines):
-       - Find the bastion machine
-       - Edit route settings
-       - Enable subnet routes for ${var.vpc_cidr}
+    Then on the bastion, run:
+    psql -h ${aws_rds_cluster.aurora_cluster.endpoint} -U ${var.db_username} -d ${var.db_name}
+    # Enter the password when prompted
 
-    5. From your local machine (with Tailscale running):
-       psql -h ${aws_rds_cluster.aurora_cluster.endpoint} -U ${var.db_username} -d ${var.db_name}
+    Or use PGPASSWORD:
+    PGPASSWORD='<password>' psql -h ${aws_rds_cluster.aurora_cluster.endpoint} -U ${var.db_username} -d ${var.db_name}
 
-    Database endpoint: ${aws_rds_cluster.aurora_cluster.endpoint}
+
+    Database Connection Details:
+    ----------------------------
+    Endpoint: ${aws_rds_cluster.aurora_cluster.endpoint}
     Port: 5432
     Database: ${var.db_name}
     Username: ${var.db_username}
-
-    Get password:
-    aws secretsmanager get-secret-value --secret-id ${aws_secretsmanager_secret.db_password.id} --query SecretString --output text | jq -r '.password'
   EOT
 }
 
 output "database_connection_info" {
-  description = "Database connection information (use via Tailscale)"
+  description = "Database connection information (use via bastion)"
   value = {
     endpoint = aws_rds_cluster.aurora_cluster.endpoint
     port     = 5432

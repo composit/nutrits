@@ -114,12 +114,18 @@ npm run build
 # Deploy using the script or manually sync to S3
 ```
 
-### 5. Initialize Database
+### 5. Access the Database
 
+The Aurora database is in a private subnet and must be accessed through the bastion host.
+
+**Quick connection:**
 ```bash
-# Connect to Aurora and run init_db.sql
-# Or use the provided script
+cd tf
+./db-connect.sh
 ```
+
+**Manual connection:**
+See [DATABASE_ACCESS.md](DATABASE_ACCESS.md) for detailed instructions on connecting to the database via the bastion host.
 
 ## Development
 
