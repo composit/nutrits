@@ -128,6 +128,15 @@ resource "aws_security_group" "vpc_endpoint_sg" {
     security_groups = [aws_security_group.lambda_sg.id]
   }
 
+  # Allow access from VPC CIDR for SSM endpoints (used by bastion)
+  ingress {
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
+    cidr_blocks = [var.vpc_cidr]
+    description = "Allow VPC traffic to endpoints"
+  }
+
   egress {
     from_port   = 0
     to_port     = 0
