@@ -104,8 +104,11 @@ Return your response in the following JSON format:
     "calcium_mg": 0,
     "iron_mg": 0,
     "potassium_mg": 0
-  }
+  },
+  "raw_usda_data": []
 }
+
+IMPORTANT: In the raw_usda_data field, include an array of all the complete USDA food detail responses you retrieved using get_food_details. Include the full foodNutrients array for each food so we preserve all nutrient data points.
 
 Make your best estimate based on typical serving sizes and common preparations if exact details aren't provided.`, mealReq.Description)
 
@@ -124,8 +127,9 @@ Make your best estimate based on typical serving sizes and common preparations i
 	logger.Info("Full agent response", "response", response)
 
 	var analysisResult struct {
-		Analysis  string          `json:"analysis"`
-		Nutrition NutritionalData `json:"nutrition"`
+		Analysis    string          `json:"analysis"`
+		Nutrition   NutritionalData `json:"nutrition"`
+		RawUSDAData json.RawMessage `json:"raw_usda_data,omitempty"`
 	}
 
 	// Extract JSON from agent's response (it might include explanatory text before the JSON)
@@ -168,8 +172,8 @@ Make your best estimate based on typical serving sizes and common preparations i
 	err = h.db.QueryRow(`
 		INSERT INTO meals (user_id, correlation_id, description, analysis, calories, protein_g, carbohydrates_g, fat_g,
 			fiber_g, sugar_g, saturated_fat_g, sodium_mg, cholesterol_mg, vitamin_a_mcg,
-			vitamin_c_mg, vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg, eaten_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+			vitamin_c_mg, vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg, raw_usda_data, eaten_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
 		RETURNING id`,
 		userID,
 		correlationID,
@@ -190,6 +194,7 @@ Make your best estimate based on typical serving sizes and common preparations i
 		analysisResult.Nutrition.Calcium,
 		analysisResult.Nutrition.Iron,
 		analysisResult.Nutrition.Potassium,
+		analysisResult.RawUSDAData,
 		mealReq.EatenAt,
 	).Scan(&mealID)
 	if err != nil {
@@ -234,7 +239,7 @@ func (h *Handler) getMealHistory(ctx context.Context, logger *slog.Logger, _ *ev
 	rows, err := h.db.Query(`
 		SELECT id, user_id, correlation_id, description, analysis, calories, protein_g, carbohydrates_g, fat_g,
 			fiber_g, sugar_g, saturated_fat_g, sodium_mg, cholesterol_mg, vitamin_a_mcg,
-			vitamin_c_mg, vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg, eaten_at, created_at
+			vitamin_c_mg, vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg, raw_usda_data, eaten_at, created_at
 		FROM meals
 		WHERE user_id = $1
 		ORDER BY eaten_at DESC
@@ -282,6 +287,7 @@ func (h *Handler) getMealHistory(ctx context.Context, logger *slog.Logger, _ *ev
 			&m.Nutrition.Calcium,
 			&m.Nutrition.Iron,
 			&m.Nutrition.Potassium,
+			&m.RawUSDAData,
 			&m.EatenAt,
 			&m.Timestamp,
 		)
@@ -351,7 +357,7 @@ func (h *Handler) chatMealHistory(ctx context.Context, logger *slog.Logger, requ
 	rows, err := h.db.Query(`
 		SELECT id, user_id, correlation_id, description, analysis, calories, protein_g, carbohydrates_g, fat_g,
 			fiber_g, sugar_g, saturated_fat_g, sodium_mg, cholesterol_mg, vitamin_a_mcg,
-			vitamin_c_mg, vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg, eaten_at, created_at
+			vitamin_c_mg, vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg, raw_usda_data, eaten_at, created_at
 		FROM meals
 		WHERE user_id = $1
 		ORDER BY eaten_at DESC
@@ -398,6 +404,7 @@ func (h *Handler) chatMealHistory(ctx context.Context, logger *slog.Logger, requ
 			&m.Nutrition.Calcium,
 			&m.Nutrition.Iron,
 			&m.Nutrition.Potassium,
+			&m.RawUSDAData,
 			&m.EatenAt,
 			&m.Timestamp,
 		)

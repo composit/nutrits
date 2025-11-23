@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS meals (
     calcium_mg DECIMAL(10,2),
     iron_mg DECIMAL(10,2),
     potassium_mg DECIMAL(10,2),
+    raw_usda_data JSONB,
     eaten_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

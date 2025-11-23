@@ -135,6 +135,7 @@ type MealAnalysis struct {
 	CorrelationID   string          `json:"correlation_id"`
 	UserID          int             `json:"user_id"`
 	ID              int             `json:"id"`
+	RawUSDAData     json.RawMessage `json:"raw_usda_data,omitempty"`
 }
 
 // AgentRequest represents a request to the AI agent service.
