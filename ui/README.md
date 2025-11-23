@@ -4,10 +4,13 @@ A Vue.js frontend for the Nutrits nutrition tracking application. Built with Vue
 
 ## Features
 
+- 🔐 **User Authentication**: Secure login with JWT tokens
 - 🥗 **Meal Analysis Form**: Simple textarea for describing meals
 - 🤖 **AI-Powered Analysis**: Uses AWS Bedrock AI for nutritional analysis
 - 📊 **Nutrition Display**: Shows calories, macros, and micronutrients
 - 📚 **Meal History**: View previously analyzed meals
+- 💬 **Meal Chat**: AI-powered insights and questions about your meal history
+- 📈 **Weekly Dashboard**: Summary of weekly nutrition trends
 - 📱 **Responsive Design**: Works on desktop and mobile devices
 - ⚡ **Fast Loading**: Optimized build with Vite
 
@@ -88,9 +91,12 @@ aws cloudfront create-invalidation --distribution-id YOUR_DISTRIBUTION_ID --path
 
 ### Components
 
-- **App.vue**: Main application component
+- **App.vue**: Main application component with routing and auth state management
+- **LoginForm.vue**: User authentication interface
 - **MealForm.vue**: Meal description form and analysis display
 - **MealHistory.vue**: Historical meal analysis display
+- **MealHistoryChat.vue**: AI-powered chat interface for meal insights
+- **WeeklyDashboard.vue**: Weekly nutrition summary and visualizations
 
 ### Services
 
@@ -104,8 +110,11 @@ aws cloudfront create-invalidation --distribution-id YOUR_DISTRIBUTION_ID --path
 
 The frontend communicates with the backend Lambda function through API Gateway:
 
-- `POST /analyze-meal` - Analyze meal nutrition
-- `GET /meals` - Get meal history
+- `POST /register` - User registration (currently disabled)
+- `POST /login` - User authentication
+- `POST /analyze-meal` - Analyze meal nutrition (requires auth)
+- `GET /meals` - Get meal history (requires auth)
+- `POST /chat-meals` - Chat with meal history (requires auth)
 
 ## Styling
 

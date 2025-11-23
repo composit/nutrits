@@ -118,13 +118,6 @@ npm run build
 
 The Aurora database is in a private subnet and must be accessed through the bastion host.
 
-**Quick connection:**
-```bash
-cd tf
-./db-connect.sh
-```
-
-**Manual connection:**
 See [DATABASE_ACCESS.md](DATABASE_ACCESS.md) for detailed instructions on connecting to the database via the bastion host.
 
 ## Development

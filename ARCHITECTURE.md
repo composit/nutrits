@@ -136,8 +136,11 @@ User question → Frontend → API Gateway → Main Lambda
 
 **Key Files**:
 - `src/App.vue`: Main application component, routing, auth state
+- `src/components/LoginForm.vue`: User login interface
 - `src/components/MealForm.vue`: Meal input and analysis display
 - `src/components/MealHistory.vue`: Historical meal display
+- `src/components/MealHistoryChat.vue`: AI-powered chat interface for meal insights
+- `src/components/WeeklyDashboard.vue`: Weekly nutrition summary and visualizations
 - `src/services/api.js`: API client with interceptors
 
 **Responsibilities**:
@@ -196,7 +199,8 @@ users (
   password_hash VARCHAR(255) NOT NULL,
   first_name VARCHAR(100),
   last_name VARCHAR(100),
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 )
 ```
 
@@ -204,10 +208,10 @@ users (
 ```sql
 meals (
   id SERIAL PRIMARY KEY,
-  user_id INTEGER REFERENCES users(id),
-  correlation_id VARCHAR(255),
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  correlation_id VARCHAR(36) NOT NULL,
   description TEXT NOT NULL,
-  analysis TEXT,
+  analysis TEXT NOT NULL,
 
   -- Macronutrients
   calories DECIMAL(10,2),

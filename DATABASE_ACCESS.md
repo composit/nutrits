@@ -17,23 +17,7 @@ Internet → Bastion (public subnet) → Aurora DB (private subnet)
 - `aws-vault` installed and configured with the `admin` profile
 - PostgreSQL client (`psql`) installed on the bastion (installed automatically via user_data)
 
-## Quick Connect (Automated)
-
-The easiest way to connect is using the provided script:
-
-```bash
-cd tf
-./db-connect.sh
-```
-
-This script will:
-1. Fetch database credentials from AWS Secrets Manager
-2. Get connection details from Terraform outputs
-3. SSH to the bastion and connect to PostgreSQL
-
-## Manual Connection (Two Steps)
-
-If you prefer manual connection or the script doesn't work:
+## Connection Steps
 
 ### Step 1: Get Database Credentials
 
