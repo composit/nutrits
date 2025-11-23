@@ -31,18 +31,27 @@
         class="meal-card"
       >
         <div class="meal-header">
-          <h3 class="meal-description">{{ meal.meal_description }}</h3>
-          <div class="meal-meta">
-            <span class="meal-eaten-at" title="When you ate this meal">
-              🍽️ {{ formatMealTime(meal.eaten_at) }}
-            </span>
-            <span class="meal-date" title="When this was logged">
-              📝 {{ formatDate(meal.timestamp) }}
-            </span>
-            <span class="meal-correlation" v-if="meal.correlation_id" :title="meal.correlation_id">
-              ID: {{ meal.correlation_id.substring(0, 8) }}...
-            </span>
+          <div class="meal-header-content">
+            <h3 class="meal-description">{{ meal.meal_description }}</h3>
+            <div class="meal-meta">
+              <span class="meal-eaten-at" title="When you ate this meal">
+                🍽️ {{ formatMealTime(meal.eaten_at) }}
+              </span>
+              <span class="meal-date" title="When this was logged">
+                📝 {{ formatDate(meal.timestamp) }}
+              </span>
+              <span class="meal-correlation" v-if="meal.correlation_id" :title="meal.correlation_id">
+                ID: {{ meal.correlation_id.substring(0, 8) }}...
+              </span>
+            </div>
           </div>
+          <button
+            @click="confirmDelete(meal.id)"
+            class="meal-delete-button"
+            title="Delete this meal"
+          >
+            🗑️
+          </button>
         </div>
         
         <div class="meal-analysis">
@@ -71,6 +80,8 @@
 </template>
 
 <script>
+import { deleteMeal } from '../services/api'
+
 export default {
   name: 'MealHistory',
   props: {
@@ -87,8 +98,8 @@ export default {
       default: ''
     }
   },
-  emits: ['refresh'],
-  setup() {
+  emits: ['refresh', 'meal-deleted'],
+  setup(props, { emit }) {
     const formatDate = (timestamp) => {
       const date = new Date(timestamp)
       return date.toLocaleDateString('en-US', {
@@ -129,9 +140,22 @@ export default {
       })
     }
 
+    const confirmDelete = async (mealId) => {
+      if (confirm('Are you sure you want to delete this meal? This action cannot be undone.')) {
+        try {
+          await deleteMeal(mealId)
+          emit('meal-deleted', mealId)
+        } catch (err) {
+          console.error('Delete error:', err)
+          alert(err.response?.data?.error || 'Failed to delete meal. Please try again.')
+        }
+      }
+    }
+
     return {
       formatDate,
-      formatMealTime
+      formatMealTime,
+      confirmDelete
     }
   }
 }
@@ -276,7 +300,39 @@ export default {
 }
 
 .meal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
   margin-bottom: 1rem;
+}
+
+.meal-header-content {
+  flex: 1;
+}
+
+.meal-delete-button {
+  background: rgba(255, 240, 240, 0.8);
+  border: 1px solid #ffcccc;
+  border-radius: 8px;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 1.1rem;
+  color: #c33;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.meal-delete-button:hover {
+  background: #fff0f0;
+  border-color: #ffaaaa;
+  transform: scale(1.1);
+  box-shadow: 0 2px 8px rgba(204, 51, 51, 0.2);
 }
 
 .meal-description {

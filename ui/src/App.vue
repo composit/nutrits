@@ -28,14 +28,18 @@
 
       <main class="main">
         <div class="container">
-          <MealForm @meal-analyzed="handleMealAnalyzed" />
+          <MealForm
+            @meal-analyzed="handleMealAnalyzed"
+            @meal-deleted="handleMealDeleted"
+          />
           <MealHistoryChat :meals="meals" />
           <WeeklyDashboard :meals="meals" />
-          <MealHistory 
-            :meals="meals" 
+          <MealHistory
+            :meals="meals"
             :is-loading="isLoadingHistory"
             :error="historyError"
             @refresh="refreshMealHistory"
+            @meal-deleted="handleMealDeleted"
           />
         </div>
       </main>
@@ -104,6 +108,10 @@ export default {
       meals.value.unshift(newMeal)
     }
 
+    const handleMealDeleted = (mealId) => {
+      meals.value = meals.value.filter(meal => meal.id !== mealId)
+    }
+
     const handleLoginSuccess = () => {
       // Load meal history after successful login
       loadMealHistory()
@@ -132,6 +140,7 @@ export default {
       isLoadingHistory,
       historyError,
       handleMealAnalyzed,
+      handleMealDeleted,
       handleLoginSuccess,
       handleLogout,
       refreshMealHistory

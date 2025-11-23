@@ -36,6 +36,9 @@ func (h *Handler) handleRequest(ctx context.Context, logger *slog.Logger, reques
 	case "/analyze-meal":
 		return h.withAuth(ctx, logger, request, h.analyzeMeal)
 	case "/meals":
+		if request.HTTPMethod == "DELETE" {
+			return h.withAuth(ctx, logger, request, h.deleteMeal)
+		}
 		return h.withAuth(ctx, logger, request, h.getMealHistory)
 	case "/chat-meals":
 		return h.withAuth(ctx, logger, request, h.chatMealHistory)
@@ -320,6 +323,81 @@ func (h *Handler) getMealHistory(ctx context.Context, logger *slog.Logger, _ *ev
 			"Content-Type":                "application/json",
 		},
 		Body: jsonString(meals),
+	}, nil
+}
+
+// deleteMeal deletes a meal from the user's history.
+func (h *Handler) deleteMeal(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+	logger.Info("Deleting meal")
+	userID := getUserID(ctx)
+
+	// Get meal ID from query parameters
+	mealID := request.QueryStringParameters["id"]
+	if mealID == "" {
+		logger.Warn("Missing meal ID in delete request")
+		return events.APIGatewayProxyResponse{
+			StatusCode: StatusBadRequest,
+			Headers: map[string]string{
+				"Access-Control-Allow-Origin": "*",
+				"Content-Type":                "application/json",
+			},
+			Body: jsonString(map[string]string{"error": "Meal ID is required"}),
+		}, nil
+	}
+
+	logger.Info("Attempting to delete meal", "meal_id", mealID, "user_id", userID)
+
+	// Delete the meal, ensuring it belongs to the authenticated user
+	result, err := h.db.Exec(`
+		DELETE FROM meals
+		WHERE id = $1 AND user_id = $2`,
+		mealID, userID)
+
+	if err != nil {
+		logger.Error("Failed to delete meal", "error", err, "meal_id", mealID)
+		return events.APIGatewayProxyResponse{
+			StatusCode: StatusInternalError,
+			Headers: map[string]string{
+				"Access-Control-Allow-Origin": "*",
+				"Content-Type":                "application/json",
+			},
+			Body: jsonString(map[string]string{"error": "Failed to delete meal"}),
+		}, nil
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		logger.Error("Failed to get rows affected", "error", err)
+		return events.APIGatewayProxyResponse{
+			StatusCode: StatusInternalError,
+			Headers: map[string]string{
+				"Access-Control-Allow-Origin": "*",
+				"Content-Type":                "application/json",
+			},
+			Body: jsonString(map[string]string{"error": "Failed to verify deletion"}),
+		}, nil
+	}
+
+	if rowsAffected == 0 {
+		logger.Warn("Meal not found or does not belong to user", "meal_id", mealID, "user_id", userID)
+		return events.APIGatewayProxyResponse{
+			StatusCode: StatusNotFound,
+			Headers: map[string]string{
+				"Access-Control-Allow-Origin": "*",
+				"Content-Type":                "application/json",
+			},
+			Body: jsonString(map[string]string{"error": "Meal not found"}),
+		}, nil
+	}
+
+	logger.Info("Meal deleted successfully", "meal_id", mealID)
+	return events.APIGatewayProxyResponse{
+		StatusCode: StatusOK,
+		Headers: map[string]string{
+			"Access-Control-Allow-Origin": "*",
+			"Content-Type":                "application/json",
+		},
+		Body: jsonString(map[string]string{"message": "Meal deleted successfully"}),
 	}, nil
 }
 

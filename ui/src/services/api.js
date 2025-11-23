@@ -122,6 +122,17 @@ export const chatMealHistory = (chatData) => {
 }
 
 /**
+ * Delete a meal from history
+ * @param {number} mealId - ID of the meal to delete
+ * @returns {Promise} - Deletion result
+ */
+export const deleteMeal = (mealId) => {
+  return api.delete('/meals', {
+    params: { id: mealId }
+  })
+}
+
+/**
  * Register a new user
  * @param {Object} userData - User registration data
  * @param {string} userData.email - User email

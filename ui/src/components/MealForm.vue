@@ -60,7 +60,12 @@
       <div v-if="analysisResult" class="analysis-result">
         <div class="result-header">
           <h3 class="result-title">📊 Nutritional Analysis</h3>
-          <button @click="clearResult" class="close-button">✕</button>
+          <div class="header-actions">
+            <button @click="confirmDelete" class="delete-button" title="Delete this meal">
+              🗑️ Delete
+            </button>
+            <button @click="clearResult" class="close-button">✕</button>
+          </div>
         </div>
 
         <!-- AI Agent's Message (if present) -->
@@ -123,11 +128,11 @@
 
 <script>
 import { ref, computed, onMounted } from 'vue'
-import { analyzeMealNutrition } from '../services/api'
+import { analyzeMealNutrition, deleteMeal } from '../services/api'
 
 export default {
   name: 'MealForm',
-  emits: ['meal-analyzed'],
+  emits: ['meal-analyzed', 'meal-deleted'],
   setup(props, { emit }) {
     const mealDescription = ref('')
     const mealDateTime = ref('')
@@ -202,6 +207,29 @@ export default {
       error.value = ''
     }
 
+    const confirmDelete = () => {
+      if (confirm('Are you sure you want to delete this meal? This action cannot be undone.')) {
+        handleDelete()
+      }
+    }
+
+    const handleDelete = async () => {
+      if (!analysisResult.value?.id) {
+        error.value = 'Cannot delete meal: No meal ID found'
+        return
+      }
+
+      try {
+        await deleteMeal(analysisResult.value.id)
+        emit('meal-deleted', analysisResult.value.id)
+        analysisResult.value = null
+        error.value = ''
+      } catch (err) {
+        error.value = err.response?.data?.error || 'Failed to delete meal. Please try again.'
+        console.error('Delete error:', err)
+      }
+    }
+
     return {
       mealDescription,
       mealDateTime,
@@ -210,7 +238,8 @@ export default {
       analysisResult,
       error,
       analyzeMeal,
-      clearResult
+      clearResult,
+      confirmDelete
     }
   }
 }
@@ -394,6 +423,34 @@ export default {
   font-weight: bold;
   color: #333;
   margin: 0;
+}
+
+.header-actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.delete-button {
+  background: rgba(255, 240, 240, 0.9);
+  border: 1px solid #ffcccc;
+  border-radius: 8px;
+  padding: 0.5rem 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  cursor: pointer;
+  font-size: 0.9rem;
+  color: #c33;
+  transition: all 0.2s ease;
+  font-weight: 500;
+}
+
+.delete-button:hover {
+  background: #fff0f0;
+  border-color: #ffaaaa;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px rgba(204, 51, 51, 0.2);
 }
 
 .close-button {
