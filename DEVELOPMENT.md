@@ -36,12 +36,12 @@ If you prefer manual setup or the script doesn't work:
 ### 1. Start Backend Services
 
 ```bash
-docker-compose up -d
+docker compose up -d
 ```
 
 Wait for services to be healthy:
 ```bash
-docker-compose ps
+docker compose ps
 ```
 
 ### 2. Create a Test User
@@ -54,7 +54,7 @@ go run . yourpassword
 
 Copy the hash and create a user:
 ```bash
-docker-compose exec postgres psql -U nutrits_user -d nutrits
+docker compose exec postgres psql -U nutrits_user -d nutrits
 
 -- In psql:
 INSERT INTO users (email, password_hash, first_name, last_name)
@@ -119,32 +119,32 @@ curl "http://localhost:8082/fdc/v1/foods/search?query=chicken"
 
 To enable proxy mode:
 1. Get API key from https://fdc.nal.usda.gov/api-key-signup.html
-2. Update `docker-compose.yml`:
+2. Update `docker compose.yml`:
    ```yaml
    services:
      mock-usda:
        environment:
          REAL_USDA_API_KEY: your_key_here
    ```
-3. Restart: `docker-compose restart mock-usda`
+3. Restart: `docker compose restart mock-usda`
 
 ## Common Tasks
 
 ### View Logs
 ```bash
 # All services
-docker-compose logs -f
+docker compose logs -f
 
 # Specific service
-docker-compose logs -f api-server
+docker compose logs -f api-server
 ```
 
 ### Restart After Code Changes
 
 **Backend (Go):**
 ```bash
-docker-compose build api-server
-docker-compose restart api-server
+docker compose build api-server
+docker compose restart api-server
 ```
 
 **Frontend (Vue):**
@@ -152,21 +152,21 @@ Hot reload is automatic - just save the file.
 
 **Mock Services (Python):**
 ```bash
-docker-compose build mock-ai mock-usda
-docker-compose restart mock-ai mock-usda
+docker compose build mock-ai mock-usda
+docker compose restart mock-ai mock-usda
 ```
 
 ### Database Operations
 
 **Connect to database:**
 ```bash
-docker-compose exec postgres psql -U nutrits_user -d nutrits
+docker compose exec postgres psql -U nutrits_user -d nutrits
 ```
 
 **Reset database** (deletes all data):
 ```bash
-docker-compose down -v
-docker-compose up -d
+docker compose down -v
+docker compose up -d
 ```
 
 **Query meals:**
@@ -237,7 +237,7 @@ Key environment variables (see `.env.example`):
 
 **Check if services are running:**
 ```bash
-docker-compose ps
+docker compose ps
 ```
 
 **Check service health:**
@@ -249,19 +249,19 @@ curl http://localhost:8082/health
 
 **Restart everything:**
 ```bash
-docker-compose restart
+docker compose restart
 ```
 
 ### Database connection errors
 
 **Check PostgreSQL:**
 ```bash
-docker-compose logs postgres
+docker compose logs postgres
 ```
 
 **Test connection:**
 ```bash
-docker-compose exec postgres pg_isready -U nutrits_user
+docker compose exec postgres pg_isready -U nutrits_user
 ```
 
 ### Frontend can't connect to API
@@ -278,7 +278,7 @@ docker-compose exec postgres pg_isready -U nutrits_user
 lsof -i :8080  # or whatever port
 ```
 
-**Kill the process or change the port in docker-compose.yml**
+**Kill the process or change the port in docker compose.yml**
 
 ## Differences from Production
 
@@ -331,23 +331,23 @@ This setup is for **development only**. For production:
 
 **Stop services:**
 ```bash
-docker-compose down
+docker compose down
 ```
 
 **Stop and delete all data:**
 ```bash
-docker-compose down -v
+docker compose down -v
 ```
 
 **Remove images too:**
 ```bash
-docker-compose down -v --rmi local
+docker compose down -v --rmi local
 ```
 
 ## Getting Help
 
-1. Check logs: `docker-compose logs <service>`
-2. Verify health: `docker-compose ps`
+1. Check logs: `docker compose logs <service>`
+2. Verify health: `docker compose ps`
 3. Review `dev/README.md`
 4. Check `ARCHITECTURE.md` for system design
 5. Test individual services with curl

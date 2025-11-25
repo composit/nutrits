@@ -6,7 +6,7 @@ I've created a complete local development environment for Nutrits that mimics yo
 
 ### Core Files Created
 
-1. **docker-compose.yml** - Main orchestration file with 4 services:
+1. **docker compose.yml** - Main orchestration file with 4 services:
    - PostgreSQL database (mimics Aurora)
    - Mock AI service (replaces Bedrock)
    - Mock USDA service (replaces/proxies USDA API)
@@ -32,7 +32,7 @@ I've created a complete local development environment for Nutrits that mimics yo
    - `dev/Makefile` - Common development commands
    - `dev/init-dev-env.sh` - Automated setup script
    - `dev/bedrock-mock-adapter.go` - Reference for Bedrock mock integration
-   - `dev/docker-compose.override.yml` - Template for local customization
+   - `dev/docker compose.override.yml` - Template for local customization
 
 6. **Updated**:
    - `.gitignore` - Added Docker and development files
@@ -88,12 +88,12 @@ Before this is fully functional, you need to:
 1. **Modify `server/bedrock.go`** as described above
 2. **Test the build**:
    ```bash
-   docker-compose build
+   docker compose build
    ```
 
 3. **Start services**:
    ```bash
-   docker-compose up -d
+   docker compose up -d
    ```
 
 4. **Verify health**:
@@ -151,7 +151,7 @@ You could still use LocalStack for S3, Lambda, etc. if needed.
 
 ```
 nutrits/
-├── docker-compose.yml              # Main orchestration
+├── docker compose.yml              # Main orchestration
 ├── .env.example                    # Environment template
 ├── DEVELOPMENT.md                  # Quick start guide
 ├── dev/
@@ -159,7 +159,7 @@ nutrits/
 │   ├── SETUP_NOTES.md              # This file
 │   ├── Makefile                    # Dev commands
 │   ├── init-dev-env.sh             # Setup script
-│   ├── docker-compose.override.yml # Local overrides template
+│   ├── docker compose.override.yml # Local overrides template
 │   ├── Dockerfile.api-server       # API server image
 │   ├── Dockerfile.mock-ai          # Mock Bedrock image
 │   ├── Dockerfile.mock-usda        # Mock USDA image
@@ -184,7 +184,7 @@ nutrits/
 
 The system uses these key variables:
 
-**Database** (matches docker-compose):
+**Database** (matches docker compose):
 - `DB_HOST=postgres`
 - `DB_PORT=5432`
 - `DB_NAME=nutrits`
@@ -245,7 +245,7 @@ All Docker services communicate on the `nutrits-network` bridge network:
 
 **Solution**: Already handled with healthchecks and `depends_on`. If still happening:
 ```bash
-docker-compose restart api-server
+docker compose restart api-server
 ```
 
 ### Issue: "Mock services not responding"
@@ -255,12 +255,12 @@ docker-compose restart api-server
 **Solution**:
 ```bash
 # Check logs
-docker-compose logs mock-ai
-docker-compose logs mock-usda
+docker compose logs mock-ai
+docker compose logs mock-usda
 
 # Rebuild
-docker-compose build mock-ai mock-usda
-docker-compose up -d
+docker compose build mock-ai mock-usda
+docker compose up -d
 ```
 
 ### Issue: "Bedrock errors in production code"
@@ -280,7 +280,7 @@ docker-compose up -d
 
 ## Performance Considerations
 
-**Docker Volumes**: Using named volumes for PostgreSQL data. This persists between restarts but gets deleted with `docker-compose down -v`.
+**Docker Volumes**: Using named volumes for PostgreSQL data. This persists between restarts but gets deleted with `docker compose down -v`.
 
 **Build Caching**: Multi-stage builds cache Go dependencies. Rebuilds are fast if go.mod hasn't changed.
 
@@ -291,7 +291,7 @@ docker-compose up -d
 ⚠️ **This is for local development only!**
 
 Security shortcuts taken:
-- Simple passwords in docker-compose.yml
+- Simple passwords in docker compose.yml
 - `Access-Control-Allow-Origin: *` (fine for local)
 - JWT secret in plaintext (fine for local)
 - No HTTPS (fine for local)
@@ -318,7 +318,7 @@ Potential enhancements:
 5. **Mock Improvements**: More realistic USDA data, AI responses
 6. **Metrics/Monitoring**: Add Prometheus/Grafana
 7. **Debug Support**: Add delve debugger to api-server
-8. **Make Frontend Dockerized**: Add Vite to docker-compose (optional)
+8. **Make Frontend Dockerized**: Add Vite to docker compose (optional)
 
 ## Getting Started
 

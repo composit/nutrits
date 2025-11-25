@@ -42,13 +42,13 @@ From the project root:
 
 ```bash
 # Start all services
-docker-compose up -d
+docker compose up -d
 
 # Check service health
-docker-compose ps
+docker compose ps
 
 # View logs
-docker-compose logs -f
+docker compose logs -f
 ```
 
 This will start:
@@ -65,7 +65,7 @@ To create a test user:
 
 ```bash
 # Connect to the database
-docker-compose exec postgres psql -U nutrits_user -d nutrits
+docker compose exec postgres psql -U nutrits_user -d nutrits
 
 # In the psql shell, create a user
 INSERT INTO users (email, password_hash, first_name, last_name)
@@ -110,13 +110,13 @@ The database uses the same schema as production (from `tf/init_db.sql`).
 
 To connect with psql:
 ```bash
-docker-compose exec postgres psql -U nutrits_user -d nutrits
+docker compose exec postgres psql -U nutrits_user -d nutrits
 ```
 
 To reset the database:
 ```bash
-docker-compose down -v  # Warning: This deletes all data!
-docker-compose up -d
+docker compose down -v  # Warning: This deletes all data!
+docker compose up -d
 ```
 
 ### Mock AI Service
@@ -160,7 +160,7 @@ This service can operate in two modes:
 **To enable proxy mode**:
 
 1. Get a USDA API key from https://fdc.nal.usda.gov/api-key-signup.html
-2. Set the environment variable in `docker-compose.yml`:
+2. Set the environment variable in `docker compose.yml`:
 
 ```yaml
 services:
@@ -171,7 +171,7 @@ services:
 
 3. Restart the service:
 ```bash
-docker-compose restart mock-usda
+docker compose restart mock-usda
 ```
 
 **Testing directly**:
@@ -229,8 +229,8 @@ If you modify Go code in `server/`:
 
 ```bash
 # Rebuild and restart the API server
-docker-compose build api-server
-docker-compose restart api-server
+docker compose build api-server
+docker compose restart api-server
 ```
 
 For faster iteration during development, you can run the local server outside Docker:
@@ -260,8 +260,8 @@ If you modify Python mock services in `dev/`:
 
 ```bash
 # Rebuild and restart
-docker-compose build mock-ai mock-usda
-docker-compose restart mock-ai mock-usda
+docker compose build mock-ai mock-usda
+docker compose restart mock-ai mock-usda
 ```
 
 Or run them directly with Python:
@@ -282,13 +282,13 @@ python mock-usda-server.py  # Runs on :8082
 **Solution**:
 ```bash
 # Check if postgres is running
-docker-compose ps
+docker compose ps
 
 # Check postgres logs
-docker-compose logs postgres
+docker compose logs postgres
 
 # Restart postgres
-docker-compose restart postgres
+docker compose restart postgres
 ```
 
 ### API server can't connect to mock services
@@ -298,13 +298,13 @@ docker-compose restart postgres
 **Solution**:
 ```bash
 # Check if all services are healthy
-docker-compose ps
+docker compose ps
 
 # Ensure services are on the same network
 docker network inspect nutrits_nutrits-network
 
 # Restart all services
-docker-compose restart
+docker compose restart
 ```
 
 ### Frontend can't connect to API
@@ -324,13 +324,13 @@ docker-compose restart
 **Solution**:
 ```bash
 # Check mock-ai logs
-docker-compose logs mock-ai
+docker compose logs mock-ai
 
 # Test directly
 curl -X POST http://localhost:8081/health
 
 # Restart the service
-docker-compose restart mock-ai
+docker compose restart mock-ai
 ```
 
 ### Port already in use
@@ -342,7 +342,7 @@ docker-compose restart mock-ai
 # Find what's using the port (e.g., 8080)
 lsof -i :8080
 
-# Kill the process or change the port in docker-compose.yml
+# Kill the process or change the port in docker compose.yml
 ```
 
 ## Differences from Production
@@ -446,13 +446,13 @@ Note: This will incur AWS charges for Bedrock usage.
 
 ```bash
 # Stop all services
-docker-compose down
+docker compose down
 
 # Stop and remove volumes (deletes all data)
-docker-compose down -v
+docker compose down -v
 
 # Remove built images
-docker-compose down --rmi local
+docker compose down --rmi local
 ```
 
 ## Next Steps
@@ -467,10 +467,10 @@ docker-compose down --rmi local
 
 If you encounter issues:
 
-1. Check service logs: `docker-compose logs <service-name>`
-2. Verify all services are healthy: `docker-compose ps`
+1. Check service logs: `docker compose logs <service-name>`
+2. Verify all services are healthy: `docker compose ps`
 3. Check the main README.md and ARCHITECTURE.md
-4. Review environment variables in docker-compose.yml
+4. Review environment variables in docker compose.yml
 
 ## Production Deployment
 

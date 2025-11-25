@@ -10,7 +10,7 @@ help: ## Show this help message
 
 up: ## Start all services
 	@echo "Starting services..."
-	cd .. && docker-compose up -d
+	cd .. && docker compose up -d
 	@echo "Waiting for services to be healthy..."
 	@sleep 5
 	@echo ""
@@ -25,30 +25,30 @@ up: ## Start all services
 
 down: ## Stop all services
 	@echo "Stopping services..."
-	cd .. && docker-compose down
+	cd .. && docker compose down
 
 restart: ## Restart all services
 	@echo "Restarting services..."
-	cd .. && docker-compose restart
+	cd .. && docker compose restart
 
 logs: ## View logs from all services
-	cd .. && docker-compose logs -f
+	cd .. && docker compose logs -f
 
 logs-api: ## View API server logs only
-	cd .. && docker-compose logs -f api-server
+	cd .. && docker compose logs -f api-server
 
 logs-db: ## View database logs only
-	cd .. && docker-compose logs -f postgres
+	cd .. && docker compose logs -f postgres
 
 status: ## Check service status
-	cd .. && docker-compose ps
+	cd .. && docker compose ps
 
 clean: ## Stop services and remove volumes (deletes all data!)
 	@echo "WARNING: This will delete all database data!"
 	@read -p "Are you sure? [y/N] " -n 1 -r; \
 	echo; \
 	if [[ $$REPLY =~ ^[Yy]$$ ]]; then \
-		cd .. && docker-compose down -v; \
+		cd .. && docker compose down -v; \
 		echo "Services stopped and volumes removed"; \
 	else \
 		echo "Cancelled"; \
@@ -56,19 +56,19 @@ clean: ## Stop services and remove volumes (deletes all data!)
 
 rebuild: ## Rebuild all containers
 	@echo "Rebuilding containers..."
-	cd .. && docker-compose build
+	cd .. && docker compose build
 	@echo "Rebuild complete. Run 'make up' to start services"
 
 rebuild-api: ## Rebuild only the API server
 	@echo "Rebuilding API server..."
-	cd .. && docker-compose build api-server
-	cd .. && docker-compose restart api-server
+	cd .. && docker compose build api-server
+	cd .. && docker compose restart api-server
 	@echo "API server rebuilt and restarted"
 
 rebuild-mocks: ## Rebuild mock services
 	@echo "Rebuilding mock services..."
-	cd .. && docker-compose build mock-ai mock-usda
-	cd .. && docker-compose restart mock-ai mock-usda
+	cd .. && docker compose build mock-ai mock-usda
+	cd .. && docker compose restart mock-ai mock-usda
 	@echo "Mock services rebuilt and restarted"
 
 test-api: ## Test API server health
@@ -87,7 +87,7 @@ test-mocks: ## Test mock services health
 test: test-api test-mocks ## Test all services
 
 psql: ## Connect to PostgreSQL database
-	cd .. && docker-compose exec postgres psql -U nutrits_user -d nutrits
+	cd .. && docker compose exec postgres psql -U nutrits_user -d nutrits
 
 seed: ## Create a test user in the database
 	@echo "Creating test user..."
@@ -95,7 +95,7 @@ seed: ## Create a test user in the database
 	@echo "  cd server/cmd/hash-password && go run . yourpassword"
 	@echo ""
 	@read -p "Enter password hash: " hash; \
-	cd .. && docker-compose exec -T postgres psql -U nutrits_user -d nutrits <<-EOSQL
+	cd .. && docker compose exec -T postgres psql -U nutrits_user -d nutrits <<-EOSQL
 		INSERT INTO users (email, password_hash, first_name, last_name)
 		VALUES ('test@example.com', '$$hash', 'Test', 'User')
 		ON CONFLICT (email) DO NOTHING;
@@ -103,10 +103,10 @@ seed: ## Create a test user in the database
 	@echo "Test user created (or already exists)"
 
 shell-api: ## Open shell in API server container
-	cd .. && docker-compose exec api-server sh
+	cd .. && docker compose exec api-server sh
 
 shell-db: ## Open shell in PostgreSQL container
-	cd .. && docker-compose exec postgres sh
+	cd .. && docker compose exec postgres sh
 
 tail: ## Tail logs from all services (alias for logs)
 	$(MAKE) logs

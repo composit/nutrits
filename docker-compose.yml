@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # PostgreSQL database - mimics Aurora Serverless
   postgres:
@@ -63,8 +61,8 @@ services:
   # Local API server - wraps Lambda handlers as HTTP server
   api-server:
     build:
-      context: ./server
-      dockerfile: ../dev/Dockerfile.api-server
+      context: .
+      dockerfile: ./dev/Dockerfile.api-server
     container_name: nutrits-api-server
     ports:
       - "8080:8080"

@@ -17,7 +17,7 @@ if ! command -v docker &> /dev/null; then
 fi
 echo "✓ Docker is installed"
 
-if ! command -v docker-compose &> /dev/null; then
+if ! docker compose version &> /dev/null; then
     echo "❌ Docker Compose is not installed. Please install Docker Compose first."
     exit 1
 fi
@@ -50,7 +50,7 @@ cd "$(dirname "$0")/.."
 
 # Start services
 echo "Starting Docker containers..."
-docker-compose up -d
+docker compose up -d
 
 echo ""
 echo "Waiting for services to be healthy..."
@@ -79,7 +79,7 @@ else
 fi
 
 # Test database connection
-if docker-compose exec -T postgres pg_isready -U nutrits_user > /dev/null 2>&1; then
+if docker compose exec -T postgres pg_isready -U nutrits_user > /dev/null 2>&1; then
     echo "✓ PostgreSQL is healthy (localhost:5432)"
 else
     echo "❌ PostgreSQL is not responding"
@@ -99,7 +99,7 @@ if [ -f "server/cmd/hash-password/main.go" ]; then
     cd ../../..
 
     echo "Creating test user (test@example.com / testpassword123)..."
-    docker-compose exec -T postgres psql -U nutrits_user -d nutrits <<-EOSQL > /dev/null 2>&1
+    docker compose exec -T postgres psql -U nutrits_user -d nutrits <<-EOSQL > /dev/null 2>&1
 		INSERT INTO users (email, password_hash, first_name, last_name)
 		VALUES ('test@example.com', '$HASH', 'Test', 'User')
 		ON CONFLICT (email) DO NOTHING;
@@ -167,11 +167,11 @@ echo ""
 echo "   3. Log in with the test account and start developing!"
 echo ""
 echo "📚 Useful Commands:"
-echo "   - View logs:           docker-compose logs -f"
-echo "   - Stop services:       docker-compose down"
-echo "   - Restart services:    docker-compose restart"
-echo "   - Connect to DB:       docker-compose exec postgres psql -U nutrits_user -d nutrits"
-echo "   - Rebuild API:         docker-compose build api-server && docker-compose restart api-server"
+echo "   - View logs:           docker compose logs -f"
+echo "   - Stop services:       docker compose down"
+echo "   - Restart services:    docker compose restart"
+echo "   - Connect to DB:       docker compose exec postgres psql -U nutrits_user -d nutrits"
+echo "   - Rebuild API:         docker compose build api-server && docker compose restart api-server"
 echo ""
 echo "📖 See dev/README.md for more information"
 echo ""
