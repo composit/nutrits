@@ -17,6 +17,10 @@ import (
 
 // invokeNutritionAgent invokes the Bedrock inline agent for nutrition analysis.
 func (h *Handler) invokeNutritionAgent(ctx context.Context, logger *slog.Logger, prompt string) (string, error) {
+	if mockURL := os.Getenv("BEDROCK_MOCK_URL"); mockURL != "" {
+		return h.invokeNutritionAgentHTTP(ctx, logger, prompt, mockURL)
+	}
+
 	logger.Info("Invoking inline nutrition agent for analysis")
 
 	// Use the cross-region inference profile for inline agents

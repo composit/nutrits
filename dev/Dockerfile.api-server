@@ -1,0 +1,32 @@
+FROM golang:1.24-alpine AS builder
+
+WORKDIR /app
+
+# Copy go mod files
+COPY server/go.mod server/go.sum ./
+
+# Download dependencies
+RUN go mod download
+
+# Copy source code
+COPY server/*.go ./
+COPY dev/local-server.go ./
+
+# Build the local development server
+RUN CGO_ENABLED=0 GOOS=linux go build -o local-server local-server.go
+
+# Final stage - minimal runtime image
+FROM alpine:latest
+
+RUN apk --no-cache add ca-certificates wget
+
+WORKDIR /app
+
+# Copy the binary from builder
+COPY --from=builder /app/local-server .
+
+# Expose port
+EXPOSE 8080
+
+# Run the server
+CMD ["./local-server"]
