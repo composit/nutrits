@@ -1,3 +1,5 @@
+//go:build !lambda
+
 // Package main provides a local HTTP server wrapper for Lambda handlers.
 // This allows running the Lambda code locally without AWS infrastructure.
 package main
@@ -10,7 +12,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"strings"
 
 	"github.com/aws/aws-lambda-go/events"
 )

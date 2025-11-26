@@ -32,12 +32,19 @@ func (h *Handler) initDB(ctx context.Context, logger *slog.Logger) error {
 		"user", os.Getenv("DB_USER"),
 		"dbname", os.Getenv("DB_NAME"))
 
-	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=require",
+	// Use sslmode=disable for local development, sslmode=require for production
+	sslMode := "require"
+	if os.Getenv("BEDROCK_MOCK_URL") != "" {
+		sslMode = "disable"
+	}
+
+	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s",
 		os.Getenv("DB_HOST"),
 		os.Getenv("DB_PORT"),
 		os.Getenv("DB_USER"),
 		password,
 		os.Getenv("DB_NAME"),
+		sslMode,
 	)
 
 	db, err := sql.Open("postgres", dsn)
@@ -56,8 +63,19 @@ func (h *Handler) initDB(ctx context.Context, logger *slog.Logger) error {
 	return nil
 }
 
-// getDBPassword retrieves the database password from AWS Secrets Manager.
+// getDBPassword retrieves the database password from AWS Secrets Manager or environment variable.
 func (h *Handler) getDBPassword(ctx context.Context, logger *slog.Logger) (string, error) {
+	// In local development mode, use the DB_PASSWORD environment variable
+	if os.Getenv("BEDROCK_MOCK_URL") != "" {
+		password := os.Getenv("DB_PASSWORD")
+		if password == "" {
+			return "", fmt.Errorf("DB_PASSWORD environment variable not set")
+		}
+		logger.Info("Using DB_PASSWORD from environment variable for local development")
+		return password, nil
+	}
+
+	// In production, use AWS Secrets Manager
 	secretARN := os.Getenv("DB_SECRET_ARN")
 	if secretARN == "" {
 		return "", ErrSecretARNNotSet

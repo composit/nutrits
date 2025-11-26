@@ -2,11 +2,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -127,6 +130,60 @@ func (h *Handler) invokeNutritionAgent(ctx context.Context, logger *slog.Logger,
 
 	logger.Info("Inline agent response received successfully")
 	return result, nil
+}
+
+// invokeNutritionAgentHTTP invokes a mock nutrition agent via HTTP for local development
+func (h *Handler) invokeNutritionAgentHTTP(ctx context.Context, logger *slog.Logger, prompt string, mockURL string) (string, error) {
+	logger.Info("Invoking mock nutrition agent via HTTP", "url", mockURL)
+
+	requestBody := map[string]interface{}{
+		"prompt": prompt,
+	}
+
+	jsonBody, err := json.Marshal(requestBody)
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal request: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "POST", mockURL, bytes.NewBuffer(jsonBody))
+	if err != nil {
+		return "", fmt.Errorf("failed to create request: %w", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+
+	client := &http.Client{
+		Timeout: 60 * time.Second,
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("failed to call mock agent: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return "", fmt.Errorf("mock agent returned status %d: %s", resp.StatusCode, string(bodyBytes))
+	}
+
+	bodyBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("failed to read response: %w", err)
+	}
+
+	var result map[string]interface{}
+	if err := json.Unmarshal(bodyBytes, &result); err != nil {
+		return "", fmt.Errorf("failed to unmarshal response: %w", err)
+	}
+
+	response, ok := result["response"].(string)
+	if !ok {
+		return "", fmt.Errorf("response field not found or not a string")
+	}
+
+	logger.Info("Mock agent response received successfully")
+	return response, nil
 }
 
 // getUSDAActionSchema returns the OpenAPI schema for USDA nutrition tools
