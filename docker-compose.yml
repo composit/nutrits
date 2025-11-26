@@ -74,7 +74,7 @@ services:
       DB_USER: nutrits_user
       DB_PASSWORD: nutrits_dev_password
       JWT_SECRET: dev-jwt-secret-change-in-production
-      BEDROCK_MOCK_URL: http://mock-ai:8081
+      BEDROCK_MOCK_URL: http://mock-ai:8081/invoke-agent
       USDA_MOCK_URL: http://mock-usda:8082
       ENVIRONMENT: development
     depends_on:
