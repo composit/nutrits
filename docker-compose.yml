@@ -30,6 +30,7 @@ services:
       - "8081:8081"
     environment:
       PORT: 8081
+      USDA_MOCK_URL: http://mock-usda:8082
     networks:
       - nutrits-network
     healthcheck:
@@ -48,8 +49,7 @@ services:
       - "8082:8082"
     environment:
       PORT: 8082
-      # If you want to proxy to real USDA API, set this
-      # REAL_USDA_API_KEY: your_api_key_here
+      REAL_USDA_API_KEY: ${REAL_USDA_API_KEY}
     networks:
       - nutrits-network
     healthcheck:

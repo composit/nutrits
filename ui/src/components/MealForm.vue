@@ -35,7 +35,6 @@
               v-model="mealDateTime"
               type="datetime-local"
               class="form-datetime"
-              :max="maxDateTime"
               :disabled="isLoading"
               required
             />
@@ -127,7 +126,7 @@
 </template>
 
 <script>
-import { ref, computed, onMounted } from 'vue'
+import { ref, onMounted } from 'vue'
 import { analyzeMealNutrition, deleteMeal } from '../services/api'
 
 export default {
@@ -147,15 +146,6 @@ export default {
       return now.toISOString().slice(0, 16)
     }
 
-    // Set max datetime to current time + 5 minutes buffer
-    // This prevents validation errors when user takes a few seconds to fill out the form
-    const maxDateTime = computed(() => {
-      const now = new Date()
-      now.setMinutes(now.getMinutes() + 5) // Add 5 minute buffer
-      now.setMinutes(now.getMinutes() - now.getTimezoneOffset())
-      return now.toISOString().slice(0, 16)
-    })
-    
     // Initialize datetime to current time
     onMounted(() => {
       mealDateTime.value = getCurrentDateTime()
@@ -233,7 +223,6 @@ export default {
     return {
       mealDescription,
       mealDateTime,
-      maxDateTime,
       isLoading,
       analysisResult,
       error,
