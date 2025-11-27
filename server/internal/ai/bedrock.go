@@ -1,5 +1,5 @@
-// bedrock.go contains AWS Bedrock agent integration for nutrition analysis.
-package main
+// Package ai provides AI integration for nutrition analysis using AWS Bedrock.
+package ai
 
 import (
 	"bytes"
@@ -18,18 +18,25 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime/types"
 )
 
-// invokeNutritionAgent invokes the Bedrock inline agent for nutrition analysis.
-func (h *Handler) invokeNutritionAgent(ctx context.Context, logger *slog.Logger, prompt string) (string, error) {
+// NutritionAgent handles AI-powered nutrition analysis via AWS Bedrock.
+type NutritionAgent struct {
+	client *bedrockagentruntime.Client
+}
+
+// NewNutritionAgent creates a new NutritionAgent.
+func NewNutritionAgent(client *bedrockagentruntime.Client) *NutritionAgent {
+	return &NutritionAgent{client: client}
+}
+
+// InvokeAgent invokes the Bedrock inline agent for nutrition analysis.
+func (a *NutritionAgent) InvokeAgent(ctx context.Context, logger *slog.Logger, prompt string) (string, error) {
 	if mockURL := os.Getenv("BEDROCK_MOCK_URL"); mockURL != "" {
-		return h.invokeNutritionAgentHTTP(ctx, logger, prompt, mockURL)
+		return a.invokeAgentHTTP(ctx, logger, prompt, mockURL)
 	}
 
 	logger.Info("Invoking inline nutrition agent for analysis")
 
-	// Use the cross-region inference profile for inline agents
-	// Keep the full model ID (e.g., us.anthropic.claude-sonnet-4-5-20250929-v1:0)
 	modelID := os.Getenv("BEDROCK_MODEL_ID")
-
 	logger.Info("Using model ID for inline agent", "model_id", modelID)
 
 	agentInstruction := os.Getenv("AGENT_INSTRUCTION")
@@ -51,10 +58,8 @@ func (h *Handler) invokeNutritionAgent(ctx context.Context, logger *slog.Logger,
 		},
 	}
 
-	// Create knowledge bases if needed (empty for now)
 	knowledgeBases := []types.KnowledgeBase{}
 
-	// Invoke the inline agent
 	input := &bedrockagentruntime.InvokeInlineAgentInput{
 		FoundationModel: &modelID,
 		Instruction:     &agentInstruction,
@@ -70,7 +75,7 @@ func (h *Handler) invokeNutritionAgent(ctx context.Context, logger *slog.Logger,
 		"action_group_count", len(actionGroups),
 		"session_id", *input.SessionId)
 
-	resp, err := h.bedrockAgentClient.InvokeInlineAgent(ctx, input)
+	resp, err := a.client.InvokeInlineAgent(ctx, input)
 	if err != nil {
 		logger.Error("Failed to invoke inline agent",
 			"error", err,
@@ -91,8 +96,7 @@ func (h *Handler) invokeNutritionAgent(ctx context.Context, logger *slog.Logger,
 		if !ok {
 			// Check for stream error
 			if err := stream.Err(); err != nil {
-				logger.Error("Stream error occurred",
-					"error", err)
+				logger.Error("Stream error occurred", "error", err)
 				return "", fmt.Errorf("stream error: %w", err)
 			}
 			logger.Info("Event stream closed", "total_events", eventCount, "chunks_received", chunkCount)
@@ -132,8 +136,8 @@ func (h *Handler) invokeNutritionAgent(ctx context.Context, logger *slog.Logger,
 	return result, nil
 }
 
-// invokeNutritionAgentHTTP invokes a mock nutrition agent via HTTP for local development
-func (h *Handler) invokeNutritionAgentHTTP(ctx context.Context, logger *slog.Logger, prompt string, mockURL string) (string, error) {
+// invokeAgentHTTP invokes a mock nutrition agent via HTTP for local development
+func (a *NutritionAgent) invokeAgentHTTP(ctx context.Context, logger *slog.Logger, prompt string, mockURL string) (string, error) {
 	logger.Info("Invoking mock nutrition agent via HTTP", "url", mockURL)
 
 	requestBody := map[string]interface{}{
@@ -186,121 +190,12 @@ func (h *Handler) invokeNutritionAgentHTTP(ctx context.Context, logger *slog.Log
 	return response, nil
 }
 
-// getUSDAActionSchema returns the OpenAPI schema for USDA nutrition tools
-func getUSDAActionSchema() string {
-	return `{
-		"openapi": "3.0.0",
-		"info": {
-			"title": "USDA Nutrition API",
-			"version": "1.0.0",
-			"description": "API for accessing USDA Food Data Central nutrition database"
-		},
-		"paths": {
-			"/search": {
-				"post": {
-					"operationId": "searchFoods",
-					"summary": "Search for food items in USDA database",
-					"description": "Search for food items by name or keyword in the USDA Food Data Central database",
-					"requestBody": {
-						"required": true,
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"query": {
-											"type": "string",
-											"description": "Food search query (e.g., 'chicken breast', 'apple', 'brown rice')"
-										},
-										"pageSize": {
-											"type": "integer",
-											"description": "Number of results to return (default: 5)"
-										}
-									},
-									"required": ["query"]
-								}
-							}
-						}
-					},
-					"responses": {
-						"200": {
-							"description": "Search results containing matching food items",
-							"content": {
-								"application/json": {
-									"schema": {
-										"type": "object",
-										"properties": {
-											"foods": {
-												"type": "array",
-												"items": {
-													"type": "object",
-													"properties": {
-														"fdcId": {"type": "integer", "description": "FDC ID of the food item"},
-														"description": {"type": "string", "description": "Description of the food item"},
-														"dataType": {"type": "string", "description": "Type of food data"}
-													}
-												}
-											}
-										}
-									}
-								}
-							}
-						}
-					}
-				}
-			},
-			"/food": {
-				"get": {
-					"operationId": "getFoodDetails",
-					"summary": "Get detailed nutrition information for a food item",
-					"description": "Retrieve complete nutritional data for a specific food item by its FDC ID",
-					"parameters": [
-						{
-							"name": "fdcId",
-							"in": "header",
-							"required": true,
-							"description": "The FDC ID of the food item to retrieve",
-							"schema": {
-								"type": "string"
-							}
-						}
-					],
-					"responses": {
-						"200": {
-							"description": "Detailed nutrition information for the food item",
-							"content": {
-								"application/json": {
-									"schema": {
-										"type": "object",
-										"properties": {
-											"fdcId": {"type": "integer", "description": "FDC ID of the food item"},
-											"description": {"type": "string", "description": "Description of the food item"},
-											"foodNutrients": {
-												"type": "array",
-												"description": "List of nutrients and their amounts",
-												"items": {
-													"type": "object",
-													"properties": {
-														"nutrient": {
-															"type": "object",
-															"description": "Nutrient information",
-															"properties": {
-																"name": {"type": "string", "description": "Name of the nutrient"},
-																"unitName": {"type": "string", "description": "Unit of measurement"}
-															}
-														},
-														"amount": {"type": "number", "description": "Amount of the nutrient"}
-													}
-												}
-											}
-										}
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-	}`
+// stringPtr returns a pointer to a string.
+func stringPtr(s string) *string {
+	return &s
+}
+
+// boolPtr returns a pointer to a bool.
+func boolPtr(b bool) *bool {
+	return &b
 }

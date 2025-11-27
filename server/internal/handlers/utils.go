@@ -1,9 +1,34 @@
-// utils.go contains utility functions for JSON handling, HTTP headers, and string manipulation.
-package main
+// Package handlers provides HTTP request handlers for API endpoints.
+package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
+
+	"github.com/aws/aws-lambda-go/events"
+)
+
+// HTTP status codes
+const (
+	StatusOK            = 200
+	StatusBadRequest    = 400
+	StatusNotFound      = 404
+	StatusInternalError = 500
+)
+
+// Constants
+const (
+	// MealHistoryLimit is the maximum number of meals to return in history.
+	MealHistoryLimit = 20
+)
+
+// Context keys
+type contextKey string
+
+const (
+	// CorrelationIDKey is the context key for correlation ID.
+	CorrelationIDKey contextKey = "correlation_id"
 )
 
 // jsonString converts any value to a JSON string.
@@ -15,16 +40,6 @@ func jsonString(v any) string {
 	return string(b)
 }
 
-// stringPtr returns a pointer to a string.
-func stringPtr(s string) *string {
-	return &s
-}
-
-// boolPtr returns a pointer to a bool.
-func boolPtr(b bool) *bool {
-	return &b
-}
-
 // corsHeaders returns standard CORS headers for API responses.
 func corsHeaders() map[string]string {
 	return map[string]string{
@@ -32,6 +47,23 @@ func corsHeaders() map[string]string {
 		"Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
 		"Access-Control-Allow-Headers": "Content-Type, Authorization, X-Correlation-ID",
 	}
+}
+
+// errorResponse creates a standard error response.
+func errorResponse(statusCode int, message string) events.APIGatewayProxyResponse {
+	return events.APIGatewayProxyResponse{
+		StatusCode: statusCode,
+		Headers:    corsHeaders(),
+		Body:       jsonString(map[string]string{"error": message}),
+	}
+}
+
+// getCorrelationID retrieves correlation ID from context
+func getCorrelationID(ctx context.Context) string {
+	if id, ok := ctx.Value(CorrelationIDKey).(string); ok {
+		return id
+	}
+	return "unknown"
 }
 
 // extractJSON extracts the first valid JSON object from a string that may contain other text

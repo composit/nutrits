@@ -3,14 +3,37 @@ package main
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 
+	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime"
-	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
+	_ "github.com/lib/pq"
+
+	"github.com/mr_mattr/nutrits/server/internal/ai"
+	"github.com/mr_mattr/nutrits/server/internal/db"
+	"github.com/mr_mattr/nutrits/server/internal/handlers"
 )
+
+var (
+	// ErrSecretARNNotSet indicates the DB_SECRET_ARN environment variable is not configured.
+	ErrSecretARNNotSet = errors.New("DB_SECRET_ARN not set")
+	// ErrMissingConfig indicates required configuration is missing.
+	ErrMissingConfig = errors.New("missing required configuration")
+)
+
+// Handler contains dependencies for the Lambda function.
+type Handler struct {
+	database       *sql.DB
+	secretsClient  *secretsmanager.Client
+	router         *handlers.Router
+}
 
 // NewHandler creates a new Lambda handler with initialized AWS clients and database connection.
 func NewHandler(ctx context.Context, logger *slog.Logger) (*Handler, error) {
@@ -28,15 +51,167 @@ func NewHandler(ctx context.Context, logger *slog.Logger) (*Handler, error) {
 	}
 
 	h := &Handler{
-		bedrockClient:      bedrockruntime.NewFromConfig(cfg),
-		bedrockAgentClient: bedrockagentruntime.NewFromConfig(cfg),
-		secretsClient:      secretsmanager.NewFromConfig(cfg),
+		secretsClient: secretsmanager.NewFromConfig(cfg),
 	}
 
 	if initErr := h.initDB(ctx, logger); initErr != nil {
 		return nil, fmt.Errorf("failed to initialize database: %w", initErr)
 	}
 
+	// Create all the stores and services
+	mealsStore := db.NewMealsStore(h.database)
+	usersStore := db.NewUsersStore(h.database)
+	bedrockAgentClient := bedrockagentruntime.NewFromConfig(cfg)
+	aiAgent := ai.NewNutritionAgent(bedrockAgentClient)
+
+	// Create handlers
+	mealsHandler := handlers.NewMealsHandler(mealsStore, aiAgent)
+	chatHandler := handlers.NewChatHandler(mealsStore, aiAgent)
+	authHandler := handlers.NewAuthHandler(usersStore)
+
+	// Create router
+	h.router = handlers.NewRouter(mealsHandler, chatHandler, authHandler)
+
 	logger.Info("Lambda handler initialized successfully")
 	return h, nil
+}
+
+// handleRequest routes incoming requests to the router.
+func (h *Handler) handleRequest(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+	return h.router.HandleRequest(ctx, logger, request)
+}
+
+// initDB initializes the database connection.
+func (h *Handler) initDB(ctx context.Context, logger *slog.Logger) error {
+	logger.Info("Initializing database connection")
+
+	password, err := h.getDBPassword(ctx, logger)
+	if err != nil {
+		logger.Error("Failed to retrieve database password", "error", err)
+		return fmt.Errorf("failed to get DB password: %w", err)
+	}
+
+	logger.Info("Successfully retrieved database password")
+
+	// Log connection details for debugging (without password)
+	logger.Info("Database connection details",
+		"host", os.Getenv("DB_HOST"),
+		"port", os.Getenv("DB_PORT"),
+		"user", os.Getenv("DB_USER"),
+		"dbname", os.Getenv("DB_NAME"))
+
+	// Use sslmode=disable for local development, sslmode=require for production
+	sslMode := "require"
+	if os.Getenv("BEDROCK_MOCK_URL") != "" {
+		sslMode = "disable"
+	}
+
+	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s",
+		os.Getenv("DB_HOST"),
+		os.Getenv("DB_PORT"),
+		os.Getenv("DB_USER"),
+		password,
+		os.Getenv("DB_NAME"),
+		sslMode,
+	)
+
+	database, err := sql.Open("postgres", dsn)
+	if err != nil {
+		return fmt.Errorf("failed to open database: %w", err)
+	}
+
+	if pingErr := database.Ping(); pingErr != nil {
+		logger.Error("Failed to ping database", "error", pingErr)
+		return fmt.Errorf("failed to ping database: %w", pingErr)
+	}
+
+	h.database = database
+	logger.Info("Database connection established successfully")
+
+	return nil
+}
+
+// getDBPassword retrieves the database password from AWS Secrets Manager or environment variable.
+func (h *Handler) getDBPassword(ctx context.Context, logger *slog.Logger) (string, error) {
+	// In local development mode, use the DB_PASSWORD environment variable
+	if os.Getenv("BEDROCK_MOCK_URL") != "" {
+		password := os.Getenv("DB_PASSWORD")
+		if password == "" {
+			return "", fmt.Errorf("DB_PASSWORD environment variable not set")
+		}
+		logger.Info("Using DB_PASSWORD from environment variable for local development")
+		return password, nil
+	}
+
+	// In production, use AWS Secrets Manager
+	secretARN := os.Getenv("DB_SECRET_ARN")
+	if secretARN == "" {
+		return "", ErrSecretARNNotSet
+	}
+
+	result, err := h.secretsClient.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{
+		SecretId: &secretARN,
+	})
+	if err != nil {
+		return "", fmt.Errorf("failed to get secret: %w", err)
+	}
+
+	logger.Info("Retrieved secret from Secrets Manager", "version_id", *result.VersionId)
+
+	// Parse JSON secret
+	var secret struct {
+		Password string `json:"password"`
+	}
+	if err := json.Unmarshal([]byte(*result.SecretString), &secret); err != nil {
+		return "", fmt.Errorf("failed to parse secret JSON: %w", err)
+	}
+
+	// Log password length for debugging (never log actual password)
+	logger.Info("Password retrieved from secret", "password_length", len(secret.Password))
+
+	return secret.Password, nil
+}
+
+// validateConfig checks that all required environment variables are set.
+func validateConfig(logger *slog.Logger) error {
+	// Check if running in local development mode
+	isLocalMode := os.Getenv("BEDROCK_MOCK_URL") != ""
+
+	requiredVars := map[string]string{
+		"JWT_SECRET": os.Getenv("JWT_SECRET"),
+	}
+
+	// Add database configuration based on mode
+	if isLocalMode {
+		// Local mode uses direct DB credentials
+		logger.Info("Running in local development mode")
+		requiredVars["DB_HOST"] = os.Getenv("DB_HOST")
+		requiredVars["DB_PORT"] = os.Getenv("DB_PORT")
+		requiredVars["DB_USER"] = os.Getenv("DB_USER")
+		requiredVars["DB_NAME"] = os.Getenv("DB_NAME")
+		requiredVars["DB_PASSWORD"] = os.Getenv("DB_PASSWORD")
+	} else {
+		// Production mode uses AWS Secrets Manager
+		logger.Info("Running in production mode")
+		requiredVars["DB_SECRET_ARN"] = os.Getenv("DB_SECRET_ARN")
+		requiredVars["BEDROCK_MODEL_ID"] = os.Getenv("BEDROCK_MODEL_ID")
+		requiredVars["AWS_REGION"] = os.Getenv("AWS_REGION")
+		requiredVars["AWS_ACCOUNT_ID"] = os.Getenv("AWS_ACCOUNT_ID")
+		requiredVars["PROJECT_NAME"] = os.Getenv("PROJECT_NAME")
+	}
+
+	var missing []string
+	for key, value := range requiredVars {
+		if value == "" {
+			missing = append(missing, key)
+		}
+	}
+
+	if len(missing) > 0 {
+		logger.Error("Missing required environment variables", "missing_vars", missing)
+		return fmt.Errorf("%w: missing environment variables: %v", ErrMissingConfig, missing)
+	}
+
+	logger.Info("All required environment variables are set")
+	return nil
 }

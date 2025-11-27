@@ -2,7 +2,7 @@
 
 build:
 	@echo "Building Lambda function..."
-	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap .
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda -o bootstrap .
 	zip function.zip bootstrap
 
 clean:
