@@ -184,7 +184,17 @@ export default {
             nutrition: null
           }
         } else {
-          error.value = err.response?.data?.error || 'Failed to analyze meal. Please try again.'
+          // Check if it's a timeout error
+          const isTimeout = err.isTimeout ||
+                           err.code === 'ECONNABORTED' ||
+                           err.response?.data?.message?.includes('timed out') ||
+                           err.response?.data?.message?.includes('timeout')
+
+          if (isTimeout) {
+            error.value = 'Request timeout. Your meal may still be processing - try reloading the page to check your meal history.'
+          } else {
+            error.value = err.response?.data?.error || err.message || 'Failed to analyze meal. Please try again.'
+          }
         }
         console.error('Analysis error:', err)
       } finally {

@@ -73,7 +73,8 @@ api.interceptors.response.use(
     } else if (error.response?.status === 500) {
       error.message = 'Server error. Please try again later.'
     } else if (error.code === 'ECONNABORTED') {
-      error.message = 'Request timeout. The analysis is taking longer than expected.'
+      error.message = 'Request timeout. Your meal may still be processing - try reloading the page to check your meal history.'
+      error.isTimeout = true
     } else if (!error.response) {
       error.message = 'Network error. Please check your connection.'
     }

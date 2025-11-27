@@ -34,7 +34,7 @@ Vue.js (Vite) → Local API Server → Mock AI → Mock USDA
 
 - Docker and Docker Compose installed
 - Node.js 18+ (for frontend)
-- Go 1.24+ (optional, for building outside Docker)
+- Go 1.25+ (optional, for building outside Docker)
 
 ### 1. Start the Backend Services
 
@@ -256,7 +256,7 @@ The Vite dev server has hot reload, so changes appear immediately. No restart ne
 
 ### Updating Mock Services
 
-If you modify Python mock services in `dev/`:
+If you modify Go mock services in `dev/`:
 
 ```bash
 # Rebuild and restart
@@ -264,13 +264,12 @@ docker compose build mock-ai mock-usda
 docker compose restart mock-ai mock-usda
 ```
 
-Or run them directly with Python:
+Or run them directly with Go:
 
 ```bash
 cd dev
-pip install flask requests
-python mock-ai-server.py  # Runs on :8081
-python mock-usda-server.py  # Runs on :8082
+go run mock-ai-server.go  # Runs on :8081
+go run mock-usda-server.go  # Runs on :8082
 ```
 
 ## Troubleshooting

@@ -150,7 +150,7 @@ docker compose restart api-server
 **Frontend (Vue):**
 Hot reload is automatic - just save the file.
 
-**Mock Services (Python):**
+**Mock Services (Go):**
 ```bash
 docker compose build mock-ai mock-usda
 docker compose restart mock-ai mock-usda

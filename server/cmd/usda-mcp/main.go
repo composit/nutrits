@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"time"
@@ -119,7 +120,7 @@ func searchFoods(ctx context.Context, logger *slog.Logger, req USDASearchRequest
 	}
 
 	searchURL := fmt.Sprintf("%s/foods/search?api_key=%s&query=%s&pageSize=%d",
-		USDABaseURL, apiKey, req.Query, req.PageSize)
+		USDABaseURL, apiKey, url.QueryEscape(req.Query), req.PageSize)
 
 	logger.Info("Searching USDA database", "query", req.Query, "pageSize", req.PageSize)
 
@@ -216,17 +217,81 @@ func handleRequest(ctx context.Context, logger *slog.Logger, request BedrockAgen
 
 	switch request.APIPath {
 	case "/search":
-		// Extract request body
+		// Extract request body - Bedrock sends parameters in different formats depending on version
 		var searchReq USDASearchRequest
-		if contentJSON, ok := request.RequestBody["content"]["application/json"]; ok {
-			bodyBytes, _ := json.Marshal(contentJSON)
-			if err := json.Unmarshal(bodyBytes, &searchReq); err != nil {
-				logger.Error("Failed to parse search request", "error", err)
-				return createResponse(request, http.StatusBadRequest, `{"error": "Invalid request body"}`), nil
+
+		// Try multiple request body formats that Bedrock might send
+		// Format 1: content.application/json.properties (array)
+		if content, ok := request.RequestBody["content"]; ok {
+			if appJSON, ok := content["application/json"]; ok {
+				if appJSONMap, ok := appJSON.(map[string]interface{}); ok {
+					if properties, ok := appJSONMap["properties"].([]interface{}); ok {
+						for _, p := range properties {
+							if paramMap, ok := p.(map[string]interface{}); ok {
+								name, _ := paramMap["name"].(string)
+								value := paramMap["value"]
+
+								switch name {
+								case "query":
+									if queryStr, ok := value.(string); ok {
+										searchReq.Query = queryStr
+									}
+								case "pageSize":
+									// Handle both string and numeric pageSize
+									switch v := value.(type) {
+									case string:
+										if size, err := strconv.Atoi(v); err == nil {
+											searchReq.PageSize = size
+										}
+									case float64:
+										searchReq.PageSize = int(v)
+									case int:
+										searchReq.PageSize = v
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+
+		// Format 2: Content.application/json (array) - try this if Format 1 didn't work
+		if searchReq.Query == "" {
+			if content, ok := request.RequestBody["Content"]; ok {
+				if appJSON, ok := content["application/json"]; ok {
+					if params, ok := appJSON.([]interface{}); ok {
+						for _, p := range params {
+							if paramMap, ok := p.(map[string]interface{}); ok {
+								name, _ := paramMap["Name"].(string)
+								value := paramMap["Value"]
+
+								switch name {
+								case "query":
+									if queryStr, ok := value.(string); ok {
+										searchReq.Query = queryStr
+									}
+								case "pageSize":
+									switch v := value.(type) {
+									case string:
+										if size, err := strconv.Atoi(v); err == nil {
+											searchReq.PageSize = size
+										}
+									case float64:
+										searchReq.PageSize = int(v)
+									case int:
+										searchReq.PageSize = v
+									}
+								}
+							}
+						}
+					}
+				}
 			}
 		}
 
 		if searchReq.Query == "" {
+			logger.Warn("Query parameter not found in request", "requestBody", request.RequestBody)
 			return createResponse(request, http.StatusBadRequest, `{"error": "Query is required"}`), nil
 		}
 

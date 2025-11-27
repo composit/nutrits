@@ -27,7 +27,7 @@ A nutrition tracking application powered by AI. Track your meals, get detailed n
        ▼
 ┌─────────────┐
 │   Lambda    │  Main Application Logic
-│  (Go 1.24)  │
+│  (Go 1.25)  │
 └──────┬──────┘
        │
        ├──────────────┐
@@ -42,7 +42,7 @@ A nutrition tracking application powered by AI. Track your meals, get detailed n
        ▼
 ┌─────────────┐
 │  USDA MCP   │  MCP Bridge Lambda
-│   Lambda    │  (Go 1.24)
+│   Lambda    │  (Go 1.25)
 └─────────────┘
 ```
 
@@ -71,7 +71,7 @@ A nutrition tracking application powered by AI. Track your meals, get detailed n
 
 ## Prerequisites
 
-- **Go**: 1.24+ (for backend development)
+- **Go**: 1.25+ (for backend development)
 - **Node.js**: 18+ (for frontend development)
 - **Terraform**: 1.5+ (for infrastructure deployment)
 - **AWS CLI**: 2.x configured with appropriate credentials

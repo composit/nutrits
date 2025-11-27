@@ -26,7 +26,7 @@ Thank you for your interest in contributing to Nutrits! This document provides g
 
 Ensure you have these tools installed:
 
-- Go 1.24+
+- Go 1.25+
 - Node.js 18+
 - Terraform 1.5+
 - AWS CLI 2.x

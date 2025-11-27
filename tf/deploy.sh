@@ -65,20 +65,30 @@ cp ../server/function.zip ./lambda_function.zip
 
 # Build Loki forwarder Lambda
 echo "Building Loki forwarder Lambda..."
-if [ ! -f "loki_forwarder.py" ]; then
-    echo "Error: loki_forwarder.py not found"
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap loki_forwarder.go
+
+if [ $? -ne 0 ]; then
+    echo "Error: Failed to build Loki forwarder Lambda"
     exit 1
 fi
-zip -q loki_forwarder.zip loki_forwarder.py
+
+if [ ! -f "bootstrap" ]; then
+    echo "Error: bootstrap binary not found"
+    exit 1
+fi
+
+zip -j loki_forwarder.zip bootstrap
 
 if [ $? -ne 0 ]; then
     echo "Error: Failed to create loki_forwarder.zip"
     exit 1
 fi
 
+rm bootstrap
+
 # Build USDA MCP Lambda function
 echo "Building USDA MCP Lambda function..."
-(cd ../server/cmd/usda-mcp && nix-shell -p go zip --run 'GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go')
+(cd ../server/cmd/usda-mcp && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go)
 
 if [ $? -ne 0 ]; then
     echo "Error: Failed to build USDA MCP Lambda function"
@@ -90,7 +100,7 @@ if [ ! -f "../server/cmd/usda-mcp/bootstrap" ]; then
     exit 1
 fi
 
-nix-shell -p zip --run 'zip -j usda_mcp_function.zip ../server/cmd/usda-mcp/bootstrap'
+zip -j usda_mcp_function.zip ../server/cmd/usda-mcp/bootstrap
 
 if [ $? -ne 0 ]; then
     echo "Error: Failed to create usda_mcp_function.zip"

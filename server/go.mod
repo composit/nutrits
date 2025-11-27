@@ -1,12 +1,11 @@
 module github.com/mr_mattr/nutrits/server
 
-go 1.24
+go 1.25
 
 require (
 	github.com/aws/aws-lambda-go v1.46.0
 	github.com/aws/aws-sdk-go-v2/config v1.26.6
 	github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime v1.45.2
-	github.com/aws/aws-sdk-go-v2/service/bedrockruntime v1.7.1
 	github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.26.2
 	github.com/golang-jwt/jwt/v5 v5.2.2
 	github.com/lib/pq v1.10.9

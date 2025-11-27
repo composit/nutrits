@@ -151,7 +151,7 @@ User question → Frontend → API Gateway → Main Lambda
 
 ### Main Lambda (server/main.go)
 
-**Technology**: Go 1.24, AWS Lambda
+**Technology**: Go 1.25, AWS Lambda
 
 **Key Structures**:
 - `Handler`: Main handler struct with AWS client dependencies
@@ -175,7 +175,7 @@ User question → Frontend → API Gateway → Main Lambda
 
 ### USDA MCP Lambda (server/cmd/usda-mcp/main.go)
 
-**Technology**: Go 1.24, AWS Lambda
+**Technology**: Go 1.25, AWS Lambda
 
 **Purpose**: Bridges Bedrock agents to USDA Food Data Central API
 
