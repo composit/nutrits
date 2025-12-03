@@ -22,10 +22,11 @@ resource "aws_lambda_function" "bedrock_processor" {
       DB_SECRET_ARN    = aws_secretsmanager_secret.db_password.arn
       BEDROCK_MODEL_ID = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
 
-      JWT_SECRET       = var.jwt_secret
-      AWS_ACCOUNT_ID   = data.aws_caller_identity.current.account_id
-      PROJECT_NAME     = var.project_name
+      JWT_SECRET        = var.jwt_secret
+      AWS_ACCOUNT_ID    = data.aws_caller_identity.current.account_id
+      PROJECT_NAME      = var.project_name
       AGENT_INSTRUCTION = var.agent_instruction
+      JOBS_TABLE_NAME   = aws_dynamodb_table.jobs.name
     }
   }
 

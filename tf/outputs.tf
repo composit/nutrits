@@ -55,6 +55,7 @@ output "api_endpoints" {
     meals        = "${aws_api_gateway_stage.prod.invoke_url}/meals"
     register     = "${aws_api_gateway_stage.prod.invoke_url}/register"
     login        = "${aws_api_gateway_stage.prod.invoke_url}/login"
+    chat_meals   = "${aws_api_gateway_stage.prod.invoke_url}/chat-meals"
   }
 }
 

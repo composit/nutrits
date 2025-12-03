@@ -13,12 +13,14 @@ import (
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 	_ "github.com/lib/pq"
 
 	"github.com/mr_mattr/nutrits/server/internal/ai"
 	"github.com/mr_mattr/nutrits/server/internal/db"
 	"github.com/mr_mattr/nutrits/server/internal/handlers"
+	"github.com/mr_mattr/nutrits/server/internal/jobs"
 )
 
 var (
@@ -62,15 +64,18 @@ func NewHandler(ctx context.Context, logger *slog.Logger) (*Handler, error) {
 	mealsStore := db.NewMealsStore(h.database)
 	usersStore := db.NewUsersStore(h.database)
 	bedrockAgentClient := bedrockagentruntime.NewFromConfig(cfg)
+	dynamoClient := dynamodb.NewFromConfig(cfg)
 	aiAgent := ai.NewNutritionAgent(bedrockAgentClient)
+	jobsStore := jobs.NewStore(dynamoClient)
 
 	// Create handlers
-	mealsHandler := handlers.NewMealsHandler(mealsStore, aiAgent)
+	mealsHandler := handlers.NewMealsHandler(mealsStore, aiAgent, jobsStore)
 	chatHandler := handlers.NewChatHandler(mealsStore, aiAgent)
 	authHandler := handlers.NewAuthHandler(usersStore)
+	jobsHandler := handlers.NewJobsHandler(jobsStore)
 
 	// Create router
-	h.router = handlers.NewRouter(mealsHandler, chatHandler, authHandler)
+	h.router = handlers.NewRouter(mealsHandler, chatHandler, authHandler, jobsHandler)
 
 	logger.Info("Lambda handler initialized successfully")
 	return h, nil

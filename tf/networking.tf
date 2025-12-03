@@ -194,3 +194,15 @@ resource "aws_vpc_endpoint" "secretsmanager" {
     Name = "${var.project_name}-secretsmanager-endpoint"
   }
 }
+
+# VPC Endpoint for DynamoDB (Gateway type - free)
+resource "aws_vpc_endpoint" "dynamodb" {
+  vpc_id            = aws_vpc.main.id
+  service_name      = "com.amazonaws.${var.aws_region}.dynamodb"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = [aws_route_table.private.id]
+
+  tags = {
+    Name = "${var.project_name}-dynamodb-endpoint"
+  }
+}

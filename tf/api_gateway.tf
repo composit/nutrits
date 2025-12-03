@@ -37,6 +37,19 @@ resource "aws_api_gateway_resource" "chat_meals" {
   path_part   = "chat-meals"
 }
 
+# Jobs endpoint for async polling
+resource "aws_api_gateway_resource" "jobs" {
+  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
+  parent_id   = aws_api_gateway_rest_api.nutrits_api.root_resource_id
+  path_part   = "jobs"
+}
+
+resource "aws_api_gateway_resource" "job_id" {
+  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
+  parent_id   = aws_api_gateway_resource.jobs.id
+  path_part   = "{jobId}"
+}
+
 resource "aws_api_gateway_method" "analyze_meal_post" {
   rest_api_id   = aws_api_gateway_rest_api.nutrits_api.id
   resource_id   = aws_api_gateway_resource.analyze_meal.id
@@ -70,6 +83,17 @@ resource "aws_api_gateway_method" "chat_meals_post" {
   resource_id   = aws_api_gateway_resource.chat_meals.id
   http_method   = "POST"
   authorization = "NONE"
+}
+
+resource "aws_api_gateway_method" "job_get" {
+  rest_api_id   = aws_api_gateway_rest_api.nutrits_api.id
+  resource_id   = aws_api_gateway_resource.job_id.id
+  http_method   = "GET"
+  authorization = "NONE"
+
+  request_parameters = {
+    "method.request.path.jobId" = true
+  }
 }
 
 resource "aws_api_gateway_integration" "analyze_meal_integration" {
@@ -122,6 +146,16 @@ resource "aws_api_gateway_integration" "chat_meals_integration" {
   uri                     = aws_lambda_function.bedrock_processor.invoke_arn
 }
 
+resource "aws_api_gateway_integration" "job_integration" {
+  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
+  resource_id = aws_api_gateway_resource.job_id.id
+  http_method = aws_api_gateway_method.job_get.http_method
+
+  integration_http_method = "POST"
+  type                    = "AWS_PROXY"
+  uri                     = aws_lambda_function.bedrock_processor.invoke_arn
+}
+
 resource "aws_lambda_permission" "api_gateway_lambda" {
   statement_id  = "AllowExecutionFromAPIGateway"
   action        = "lambda:InvokeFunction"
@@ -137,6 +171,7 @@ resource "aws_api_gateway_deployment" "nutrits_deployment" {
     aws_api_gateway_integration.register_integration,
     aws_api_gateway_integration.login_integration,
     aws_api_gateway_integration.chat_meals_integration,
+    aws_api_gateway_integration.job_integration,
   ]
 
   rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
@@ -148,26 +183,32 @@ resource "aws_api_gateway_deployment" "nutrits_deployment" {
       aws_api_gateway_resource.register.id,
       aws_api_gateway_resource.login.id,
       aws_api_gateway_resource.chat_meals.id,
+      aws_api_gateway_resource.jobs.id,
+      aws_api_gateway_resource.job_id.id,
       aws_api_gateway_method.analyze_meal_post.id,
       aws_api_gateway_method.meals_get.id,
       aws_api_gateway_method.register_post.id,
       aws_api_gateway_method.login_post.id,
       aws_api_gateway_method.chat_meals_post.id,
+      aws_api_gateway_method.job_get.id,
       aws_api_gateway_integration.analyze_meal_integration.id,
       aws_api_gateway_integration.meals_integration.id,
       aws_api_gateway_integration.register_integration.id,
       aws_api_gateway_integration.login_integration.id,
       aws_api_gateway_integration.chat_meals_integration.id,
+      aws_api_gateway_integration.job_integration.id,
       aws_api_gateway_method_response.analyze_meal_post_response.id,
       aws_api_gateway_method_response.meals_get_response.id,
       aws_api_gateway_method_response.register_post_response.id,
       aws_api_gateway_method_response.login_post_response.id,
       aws_api_gateway_method_response.chat_meals_post_response.id,
+      aws_api_gateway_method_response.job_get_response.id,
       aws_api_gateway_integration_response.analyze_meal_post_integration_response.id,
       aws_api_gateway_integration_response.meals_get_integration_response.id,
       aws_api_gateway_integration_response.register_post_integration_response.id,
       aws_api_gateway_integration_response.login_post_integration_response.id,
       aws_api_gateway_integration_response.chat_meals_post_integration_response.id,
+      aws_api_gateway_integration_response.job_get_integration_response.id,
     ]))
   }
 
@@ -551,4 +592,73 @@ resource "aws_api_gateway_integration_response" "chat_meals_post_integration_res
   }
 
   depends_on = [aws_api_gateway_integration.chat_meals_integration]
+}
+
+# Jobs endpoint CORS and responses
+resource "aws_api_gateway_method" "job_options" {
+  rest_api_id   = aws_api_gateway_rest_api.nutrits_api.id
+  resource_id   = aws_api_gateway_resource.job_id.id
+  http_method   = "OPTIONS"
+  authorization = "NONE"
+}
+
+resource "aws_api_gateway_integration" "job_options_integration" {
+  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
+  resource_id = aws_api_gateway_resource.job_id.id
+  http_method = aws_api_gateway_method.job_options.http_method
+
+  type = "MOCK"
+  request_templates = {
+    "application/json" = "{\"statusCode\": 200}"
+  }
+}
+
+resource "aws_api_gateway_method_response" "job_options_response" {
+  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
+  resource_id = aws_api_gateway_resource.job_id.id
+  http_method = aws_api_gateway_method.job_options.http_method
+  status_code = "200"
+
+  response_parameters = {
+    "method.response.header.Access-Control-Allow-Headers" = true
+    "method.response.header.Access-Control-Allow-Methods" = true
+    "method.response.header.Access-Control-Allow-Origin"  = true
+  }
+}
+
+resource "aws_api_gateway_integration_response" "job_options_integration_response" {
+  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
+  resource_id = aws_api_gateway_resource.job_id.id
+  http_method = aws_api_gateway_method.job_options.http_method
+  status_code = aws_api_gateway_method_response.job_options_response.status_code
+
+  response_parameters = {
+    "method.response.header.Access-Control-Allow-Headers" = "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Correlation-ID'"
+    "method.response.header.Access-Control-Allow-Methods" = "'GET,OPTIONS'"
+    "method.response.header.Access-Control-Allow-Origin"  = "'*'"
+  }
+}
+
+resource "aws_api_gateway_method_response" "job_get_response" {
+  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
+  resource_id = aws_api_gateway_resource.job_id.id
+  http_method = aws_api_gateway_method.job_get.http_method
+  status_code = "200"
+
+  response_parameters = {
+    "method.response.header.Access-Control-Allow-Origin" = true
+  }
+}
+
+resource "aws_api_gateway_integration_response" "job_get_integration_response" {
+  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
+  resource_id = aws_api_gateway_resource.job_id.id
+  http_method = aws_api_gateway_method.job_get.http_method
+  status_code = aws_api_gateway_method_response.job_get_response.status_code
+
+  response_parameters = {
+    "method.response.header.Access-Control-Allow-Origin" = "'*'"
+  }
+
+  depends_on = [aws_api_gateway_integration.job_integration]
 }

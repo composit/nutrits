@@ -12,10 +12,14 @@ function generateUUID() {
   })
 }
 
+// Polling configuration
+const POLL_INTERVAL_MS = 2000 // Poll every 2 seconds
+const MAX_POLL_ATTEMPTS = 90 // Max 3 minutes of polling (90 * 2s)
+
 // Create axios instance with base configuration
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'https://your-api-gateway-url.amazonaws.com/prod',
-  timeout: 130000, // 130 seconds for AI analysis (Lambda timeout is 120s)
+  timeout: 30000, // 30 seconds (matches API Gateway timeout)
   headers: {
     'Content-Type': 'application/json',
   }
@@ -84,24 +88,90 @@ api.interceptors.response.use(
 )
 
 /**
- * Analyze meal nutrition using AI
+ * Get job status by ID
+ * @param {string} jobId - The job ID to check
+ * @returns {Promise} - Job status and result if complete
+ */
+export const getJobStatus = (jobId) => {
+  return api.get(`/jobs/${jobId}`)
+}
+
+/**
+ * Poll for job completion
+ * @param {string} jobId - The job ID to poll
+ * @param {function} onProgress - Optional callback for progress updates
+ * @returns {Promise} - Resolves with job result when complete
+ */
+const pollForJobCompletion = async (jobId, onProgress) => {
+  let attempts = 0
+
+  while (attempts < MAX_POLL_ATTEMPTS) {
+    attempts++
+
+    try {
+      const response = await getJobStatus(jobId)
+      const job = response.data
+
+      if (onProgress) {
+        onProgress({ status: job.status, attempt: attempts, maxAttempts: MAX_POLL_ATTEMPTS })
+      }
+
+      if (job.status === 'complete') {
+        // Parse the result if it's a string (JSON stored in DynamoDB)
+        let result = job.result
+        if (typeof result === 'string') {
+          result = JSON.parse(result)
+        }
+        return { data: result }
+      }
+
+      if (job.status === 'failed') {
+        throw new Error(job.error || 'Meal analysis failed')
+      }
+
+      // Still processing, wait before next poll
+      await new Promise(resolve => setTimeout(resolve, POLL_INTERVAL_MS))
+    } catch (error) {
+      // If it's a job failure, rethrow
+      if (error.message && error.message !== 'Network Error') {
+        throw error
+      }
+      // Network errors during polling - wait and retry
+      await new Promise(resolve => setTimeout(resolve, POLL_INTERVAL_MS))
+    }
+  }
+
+  throw new Error('Meal analysis timed out. Please check your meal history.')
+}
+
+/**
+ * Analyze meal nutrition using AI (async with polling)
  * @param {Object} mealData - Meal data object
  * @param {string} mealData.description - Description of the meal
  * @param {string} mealData.eaten_at - ISO timestamp of when the meal was eaten
+ * @param {function} onProgress - Optional callback for progress updates
  * @returns {Promise} - Analysis result with nutrition data
  */
-export const analyzeMealNutrition = (mealData) => {
+export const analyzeMealNutrition = async (mealData, onProgress) => {
   // Handle both old string format and new object format for backwards compatibility
-  if (typeof mealData === 'string') {
-    return api.post('/analyze-meal', {
-      description: mealData.trim()
-    })
+  const requestData = typeof mealData === 'string'
+    ? { description: mealData.trim() }
+    : { description: mealData.description.trim(), eaten_at: mealData.eaten_at }
+
+  // Start the analysis job
+  const startResponse = await api.post('/analyze-meal', requestData)
+
+  // Check if we got a job ID (async) or direct result (legacy)
+  if (startResponse.data.job_id) {
+    // New async flow - poll for completion
+    if (onProgress) {
+      onProgress({ status: 'pending', message: 'Analysis started...' })
+    }
+    return pollForJobCompletion(startResponse.data.job_id, onProgress)
   }
-  
-  return api.post('/analyze-meal', {
-    description: mealData.description.trim(),
-    eaten_at: mealData.eaten_at
-  })
+
+  // Legacy direct response
+  return startResponse
 }
 
 /**

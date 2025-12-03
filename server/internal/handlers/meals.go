@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/mr_mattr/nutrits/server/internal/ai"
 	"github.com/mr_mattr/nutrits/server/internal/db"
+	"github.com/mr_mattr/nutrits/server/internal/jobs"
 	"github.com/mr_mattr/nutrits/server/internal/middleware"
 	"github.com/mr_mattr/nutrits/server/models"
 )
@@ -19,19 +20,22 @@ import (
 type MealsHandler struct {
 	mealsStore *db.MealsStore
 	aiAgent    *ai.NutritionAgent
+	jobsStore  *jobs.Store
 }
 
 // NewMealsHandler creates a new MealsHandler.
-func NewMealsHandler(mealsStore *db.MealsStore, aiAgent *ai.NutritionAgent) *MealsHandler {
+func NewMealsHandler(mealsStore *db.MealsStore, aiAgent *ai.NutritionAgent, jobsStore *jobs.Store) *MealsHandler {
 	return &MealsHandler{
 		mealsStore: mealsStore,
 		aiAgent:    aiAgent,
+		jobsStore:  jobsStore,
 	}
 }
 
-// AnalyzeMeal analyzes a meal's nutritional content.
+// AnalyzeMeal creates an async job to analyze a meal's nutritional content.
+// It returns immediately with a job ID that can be polled for results.
 func (h *MealsHandler) AnalyzeMeal(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
-	logger.Info("Starting meal analysis")
+	logger.Info("Starting async meal analysis")
 
 	var mealReq models.MealRequest
 	if err := json.Unmarshal([]byte(request.Body), &mealReq); err != nil {
@@ -50,9 +54,56 @@ func (h *MealsHandler) AnalyzeMeal(ctx context.Context, logger *slog.Logger, req
 		logger.Info("No eaten_at provided, using current time")
 	}
 
+	userID := middleware.GetUserID(ctx)
+	correlationID := getCorrelationID(ctx)
+
 	logger.Info("Meal description received",
 		"description_length", len(mealReq.Description),
-		"eaten_at", mealReq.EatenAt.Format(time.RFC3339))
+		"eaten_at", mealReq.EatenAt.Format(time.RFC3339),
+		"user_id", userID)
+
+	// Store request data for async processing
+	inputData := map[string]any{
+		"description":    mealReq.Description,
+		"eaten_at":       mealReq.EatenAt,
+		"correlation_id": correlationID,
+	}
+	inputJSON, _ := json.Marshal(inputData)
+
+	// Create job in DynamoDB
+	job, err := h.jobsStore.Create(ctx, userID, "analyze_meal", inputJSON)
+	if err != nil {
+		logger.Error("Failed to create job", "error", err)
+		return errorResponse(StatusInternalError, "Failed to start meal analysis"), nil
+	}
+
+	logger.Info("Job created, starting async processing", "job_id", job.JobID)
+
+	// Process the meal analysis synchronously (Lambda will handle the full request)
+	// The API Gateway timeout is the issue, but Lambda continues running
+	go h.processAnalyzeMealJob(context.Background(), logger, job.JobID, userID, correlationID, mealReq)
+
+	// Return job ID immediately
+	return events.APIGatewayProxyResponse{
+		StatusCode: StatusAccepted,
+		Headers:    corsHeaders(),
+		Body: jsonString(map[string]any{
+			"job_id":  job.JobID,
+			"status":  "pending",
+			"message": "Meal analysis started. Poll /jobs/" + job.JobID + " for results.",
+		}),
+	}, nil
+}
+
+// processAnalyzeMealJob processes the meal analysis in the background.
+func (h *MealsHandler) processAnalyzeMealJob(ctx context.Context, logger *slog.Logger, jobID string, userID int, correlationID string, mealReq models.MealRequest) {
+	logger = logger.With("job_id", jobID)
+	logger.Info("Processing meal analysis job")
+
+	// Update job status to processing
+	if err := h.jobsStore.UpdateStatus(ctx, jobID, jobs.StatusProcessing); err != nil {
+		logger.Error("Failed to update job status to processing", "error", err)
+	}
 
 	prompt := fmt.Sprintf(`Analyze the nutritional content of the following meal: "%s"
 
@@ -89,11 +140,11 @@ Make your best estimate based on typical serving sizes and common preparations i
 	response, err := h.aiAgent.InvokeAgent(ctx, logger, prompt)
 	if err != nil {
 		logger.Error("Failed to invoke agent", "error", err)
-		return errorResponse(StatusInternalError, "Failed to analyze meal"), nil
+		_ = h.jobsStore.Fail(ctx, jobID, "Failed to analyze meal: "+err.Error())
+		return
 	}
 
 	logger.Info("Agent analysis completed successfully")
-	logger.Info("Full agent response", "response", response)
 
 	var analysisResult struct {
 		Analysis    string                 `json:"analysis"`
@@ -107,56 +158,52 @@ Make your best estimate based on typical serving sizes and common preparations i
 
 	if jsonResponse == "" {
 		logger.Error("No JSON found in agent response", "response", response)
-		return events.APIGatewayProxyResponse{
-			StatusCode: StatusOK,
-			Headers:    corsHeaders(),
-			Body: jsonString(map[string]any{
-				"error":         "Agent did not return structured data",
-				"agent_message": response,
-			}),
-		}, nil
+		_ = h.jobsStore.Fail(ctx, jobID, "Agent did not return structured data")
+		return
 	}
 
-	logger.Info("Extracted JSON from agent response", "json", jsonResponse)
+	logger.Info("Extracted JSON from agent response")
 	if nonJSONText != "" {
 		logger.Info("Non-JSON text from agent", "text", nonJSONText)
 	}
 
 	if unmarshalErr := json.Unmarshal([]byte(jsonResponse), &analysisResult); unmarshalErr != nil {
-		logger.Error("Failed to parse nutritional data", "error", unmarshalErr, "response", jsonResponse)
-		return errorResponse(StatusInternalError, "Failed to parse nutritional data"), nil
+		logger.Error("Failed to parse nutritional data", "error", unmarshalErr)
+		_ = h.jobsStore.Fail(ctx, jobID, "Failed to parse nutritional data")
+		return
 	}
 
 	logger.Info("Saving meal analysis to database")
-	correlationID := getCorrelationID(ctx)
-	userID := middleware.GetUserID(ctx)
-
 	mealID, err := h.mealsStore.Insert(userID, correlationID, mealReq.Description, analysisResult.Analysis, analysisResult.Nutrition, analysisResult.RawUSDAData, mealReq.EatenAt)
 	if err != nil {
 		logger.Error("Failed to save meal analysis", "error", err)
-		return errorResponse(StatusInternalError, "Failed to save meal analysis"), nil
+		_ = h.jobsStore.Fail(ctx, jobID, "Failed to save meal analysis")
+		return
 	}
 
 	logger.Info("Meal analysis completed successfully", "meal_id", mealID)
 
-	responseBody := map[string]any{
-		"id":             mealID,
-		"correlation_id": correlationID,
-		"eaten_at":       mealReq.EatenAt,
-		"analysis":       analysisResult.Analysis,
-		"nutrition":      analysisResult.Nutrition,
+	// Build result - include all fields expected by MealHistory component
+	resultData := map[string]any{
+		"id":               mealID,
+		"correlation_id":   correlationID,
+		"meal_description": mealReq.Description,
+		"eaten_at":         mealReq.EatenAt,
+		"timestamp":        time.Now(),
+		"analysis":         analysisResult.Analysis,
+		"nutrition":        analysisResult.Nutrition,
 	}
-
-	// Include agent's non-JSON message if present
 	if nonJSONText != "" {
-		responseBody["agent_message"] = nonJSONText
+		resultData["agent_message"] = nonJSONText
 	}
 
-	return events.APIGatewayProxyResponse{
-		StatusCode: StatusOK,
-		Headers:    corsHeaders(),
-		Body:       jsonString(responseBody),
-	}, nil
+	resultJSON, _ := json.Marshal(resultData)
+	if err := h.jobsStore.Complete(ctx, jobID, resultJSON); err != nil {
+		logger.Error("Failed to complete job", "error", err)
+		return
+	}
+
+	logger.Info("Job completed successfully", "job_id", jobID, "meal_id", mealID)
 }
 
 // GetMealHistory retrieves a user's meal history.

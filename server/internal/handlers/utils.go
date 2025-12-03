@@ -12,6 +12,7 @@ import (
 // HTTP status codes
 const (
 	StatusOK            = 200
+	StatusAccepted      = 202
 	StatusBadRequest    = 400
 	StatusNotFound      = 404
 	StatusInternalError = 500

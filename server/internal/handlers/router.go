@@ -4,6 +4,7 @@ package handlers
 import (
 	"context"
 	"log/slog"
+	"strings"
 
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/mr_mattr/nutrits/server/internal/middleware"
@@ -14,15 +15,17 @@ type Router struct {
 	mealsHandler *MealsHandler
 	chatHandler  *ChatHandler
 	authHandler  *AuthHandler
+	jobsHandler  *JobsHandler
 	authMW       *middleware.AuthMiddleware
 }
 
 // NewRouter creates a new Router with all handlers.
-func NewRouter(mealsHandler *MealsHandler, chatHandler *ChatHandler, authHandler *AuthHandler) *Router {
+func NewRouter(mealsHandler *MealsHandler, chatHandler *ChatHandler, authHandler *AuthHandler, jobsHandler *JobsHandler) *Router {
 	return &Router{
 		mealsHandler: mealsHandler,
 		chatHandler:  chatHandler,
 		authHandler:  authHandler,
+		jobsHandler:  jobsHandler,
 		authMW:       middleware.NewAuthMiddleware(),
 	}
 }
@@ -44,20 +47,22 @@ func (r *Router) HandleRequest(ctx context.Context, logger *slog.Logger, request
 
 	logger.Info("Request received", "path", request.Path, "method", request.HTTPMethod)
 
-	switch request.Path {
-	case "/register":
+	switch {
+	case request.Path == "/register":
 		return r.authHandler.Register(ctx, logger, request)
-	case "/login":
+	case request.Path == "/login":
 		return r.authHandler.Login(ctx, logger, request)
-	case "/analyze-meal":
+	case request.Path == "/analyze-meal":
 		return r.authMW.Wrap(ctx, logger, request, r.mealsHandler.AnalyzeMeal)
-	case "/meals":
+	case request.Path == "/meals":
 		if request.HTTPMethod == "DELETE" {
 			return r.authMW.Wrap(ctx, logger, request, r.mealsHandler.DeleteMeal)
 		}
 		return r.authMW.Wrap(ctx, logger, request, r.mealsHandler.GetMealHistory)
-	case "/chat-meals":
+	case request.Path == "/chat-meals":
 		return r.authMW.Wrap(ctx, logger, request, r.chatHandler.ChatMealHistory)
+	case strings.HasPrefix(request.Path, "/jobs/"):
+		return r.authMW.Wrap(ctx, logger, request, r.jobsHandler.GetJobStatus)
 	default:
 		logger.Warn("Unknown path requested", "path", request.Path)
 		return events.APIGatewayProxyResponse{
