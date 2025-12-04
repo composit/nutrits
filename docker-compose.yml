@@ -1,5 +1,5 @@
 services:
-  # PostgreSQL database - mimics Aurora Serverless
+  # PostgreSQL database
   postgres:
     image: postgres:16-alpine
     container_name: nutrits-postgres
@@ -20,7 +20,7 @@ services:
     networks:
       - nutrits-network
 
-  # Mock Bedrock/AI service
+  # Mock AI service (replaces AWS Bedrock)
   mock-ai:
     build:
       context: ./dev
@@ -30,7 +30,6 @@ services:
       - "8081:8081"
     environment:
       PORT: 8081
-      USDA_MOCK_URL: http://mock-usda:8082
     networks:
       - nutrits-network
     healthcheck:
@@ -39,26 +38,7 @@ services:
       timeout: 5s
       retries: 3
 
-  # Mock USDA API service (optional - can use real API with key)
-  mock-usda:
-    build:
-      context: ./dev
-      dockerfile: Dockerfile.mock-usda
-    container_name: nutrits-mock-usda
-    ports:
-      - "8082:8082"
-    environment:
-      PORT: 8082
-      REAL_USDA_API_KEY: ${REAL_USDA_API_KEY}
-    networks:
-      - nutrits-network
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8082/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-
-  # Local API server - wraps Lambda handlers as HTTP server
+  # Local API server
   api-server:
     build:
       context: .
@@ -75,14 +55,11 @@ services:
       DB_PASSWORD: nutrits_dev_password
       JWT_SECRET: dev-jwt-secret-change-in-production
       BEDROCK_MOCK_URL: http://mock-ai:8081/invoke-agent
-      USDA_MOCK_URL: http://mock-usda:8082
       ENVIRONMENT: development
     depends_on:
       postgres:
         condition: service_healthy
       mock-ai:
-        condition: service_healthy
-      mock-usda:
         condition: service_healthy
     networks:
       - nutrits-network

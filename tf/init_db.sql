@@ -43,3 +43,9 @@ CREATE INDEX idx_meals_user_id ON meals(user_id);
 CREATE INDEX idx_meals_correlation_id ON meals(correlation_id);
 CREATE INDEX idx_meals_user_created_at ON meals(user_id, created_at DESC);
 CREATE INDEX idx_meals_user_eaten_at ON meals(user_id, eaten_at DESC);
+
+-- Development test user (password: password123)
+-- Only inserted if not exists
+INSERT INTO users (email, password_hash, first_name, last_name)
+VALUES ('test@example.com', '$2a$10$eXorfdBGtoQQ6tpOzFltJ.ddRv0L.UKqezmdCB/Df7.9p2wxqd6iq', 'Test', 'User')
+ON CONFLICT (email) DO NOTHING;

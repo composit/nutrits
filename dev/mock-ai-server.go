@@ -3,20 +3,15 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"math"
 	"net/http"
 	"os"
 	"regexp"
 	"strconv"
-	"time"
 )
 
-var (
-	port         = getEnvOrDefault("PORT", "8081")
-	usdaMockURL  = os.Getenv("USDA_MOCK_URL")
-)
+var port = getEnvOrDefault("PORT", "8081")
 
 // Request/Response structures
 type InvokeAgentRequest struct {
@@ -24,9 +19,9 @@ type InvokeAgentRequest struct {
 }
 
 type InvokeAgentResponse struct {
-	Response   string      `json:"response"`
-	StopReason string      `json:"stopReason"`
-	Trace      TraceInfo   `json:"trace"`
+	Response   string    `json:"response"`
+	StopReason string    `json:"stopReason"`
+	Trace      TraceInfo `json:"trace"`
 }
 
 type TraceInfo struct {
@@ -83,36 +78,9 @@ type NutritionData struct {
 }
 
 type NutritionResponse struct {
-	Analysis     string          `json:"analysis"`
-	Nutrition    NutritionData   `json:"nutrition"`
-	RawUSDAData  []interface{}   `json:"raw_usda_data"`
-}
-
-type USDASearchResponse struct {
-	Foods []USDAFood `json:"foods"`
-}
-
-type USDAFood struct {
-	FdcID       int    `json:"fdcId"`
-	Description string `json:"description"`
-}
-
-type USDAFoodDetails struct {
-	FdcID         int              `json:"fdcId"`
-	Description   string           `json:"description"`
-	DataType      string           `json:"dataType"`
-	FoodNutrients []USDANutrient   `json:"foodNutrients"`
-}
-
-type USDANutrient struct {
-	Nutrient     *NutrientInfo `json:"nutrient,omitempty"`
-	NutrientName string        `json:"nutrientName,omitempty"`
-	Amount       float64       `json:"amount,omitempty"`
-	Value        float64       `json:"value,omitempty"`
-}
-
-type NutrientInfo struct {
-	Name string `json:"name"`
+	Analysis    string        `json:"analysis"`
+	Nutrition   NutritionData `json:"nutrition"`
+	RawUSDAData []interface{} `json:"raw_usda_data"`
 }
 
 func extractMealDescription(prompt string) string {
@@ -124,142 +92,12 @@ func extractMealDescription(prompt string) string {
 	return "unknown meal"
 }
 
-func searchUSDAFood(query string) (*USDAFood, error) {
-	if usdaMockURL == "" {
-		return nil, nil
-	}
-
-	client := &http.Client{Timeout: 5 * time.Second}
-	url := fmt.Sprintf("%s/fdc/v1/foods/search?query=%s&pageSize=1", usdaMockURL, query)
-
-	resp, err := client.Get(url)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("USDA search failed with status %d", resp.StatusCode)
-	}
-
-	var searchResp USDASearchResponse
-	if err := json.NewDecoder(resp.Body).Decode(&searchResp); err != nil {
-		return nil, err
-	}
-
-	if len(searchResp.Foods) > 0 {
-		return &searchResp.Foods[0], nil
-	}
-
-	return nil, nil
-}
-
-func getUSDAFoodDetails(fdcID int) (*USDAFoodDetails, error) {
-	if usdaMockURL == "" {
-		return nil, nil
-	}
-
-	client := &http.Client{Timeout: 5 * time.Second}
-	url := fmt.Sprintf("%s/fdc/v1/food/%d", usdaMockURL, fdcID)
-
-	resp, err := client.Get(url)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("USDA details failed with status %d", resp.StatusCode)
-	}
-
-	var details USDAFoodDetails
-	if err := json.NewDecoder(resp.Body).Decode(&details); err != nil {
-		return nil, err
-	}
-
-	return &details, nil
-}
-
-func extractNutritionFromUSDA(foodData *USDAFoodDetails) NutritionData {
-	nutrition := NutritionData{}
-
-	nutrientMap := map[string]*float64{
-		"Energy":                          &nutrition.Calories,
-		"Protein":                         &nutrition.ProteinG,
-		"Carbohydrate, by difference":     &nutrition.CarbohydratesG,
-		"Total lipid (fat)":               &nutrition.FatG,
-		"Fiber, total dietary":            &nutrition.FiberG,
-		"Sugars, total":                   &nutrition.SugarG,
-		"Fatty acids, total saturated":    &nutrition.SaturatedFatG,
-		"Sodium, Na":                      &nutrition.SodiumMg,
-		"Cholesterol":                     &nutrition.CholesterolMg,
-		"Vitamin A, RAE":                  &nutrition.VitaminAMcg,
-		"Vitamin C, total ascorbic acid":  &nutrition.VitaminCMg,
-		"Vitamin D (D2 + D3)":             &nutrition.VitaminDMcg,
-		"Calcium, Ca":                     &nutrition.CalciumMg,
-		"Iron, Fe":                        &nutrition.IronMg,
-		"Potassium, K":                    &nutrition.PotassiumMg,
-	}
-
-	for _, nutrient := range foodData.FoodNutrients {
-		var nutrientName string
-		var amount float64
-
-		if nutrient.Nutrient != nil {
-			nutrientName = nutrient.Nutrient.Name
-		} else {
-			nutrientName = nutrient.NutrientName
-		}
-
-		if nutrient.Amount > 0 {
-			amount = nutrient.Amount
-		} else {
-			amount = nutrient.Value
-		}
-
-		if target, exists := nutrientMap[nutrientName]; exists {
-			*target = math.Round(amount*100) / 100
-		}
-	}
-
-	return nutrition
-}
-
-func generateNutritionWithUSDA(mealDescription string) NutritionResponse {
-	food, err := searchUSDAFood(mealDescription)
-	if err != nil {
-		log.Printf("Error searching USDA: %v", err)
-	}
-
-	if food != nil {
-		details, err := getUSDAFoodDetails(food.FdcID)
-		if err != nil {
-			log.Printf("Error getting USDA details: %v", err)
-		}
-
-		if details != nil {
-			nutrition := extractNutritionFromUSDA(details)
-			return NutritionResponse{
-				Analysis: fmt.Sprintf("Analyzed '%s' using USDA Food Data Central. "+
-					"Found: %s. "+
-					"Note: This is a simplified analysis for development. In production, "+
-					"the AI agent would analyze all components and provide portion-adjusted values.",
-					mealDescription, details.Description),
-				Nutrition:   nutrition,
-				RawUSDAData: []interface{}{details},
-			}
-		}
-	}
-
-	return generateMockNutrition(mealDescription)
-}
-
 func generateMockNutrition(mealDescription string) NutritionResponse {
 	baseCalories := float64(300 + len(mealDescription)*2)
 
 	return NutritionResponse{
 		Analysis: fmt.Sprintf("Mock analysis: %s appears to be a typical meal with estimated nutritional content. "+
-			"This is a development mock response. In production, this would be analyzed by AWS Bedrock with USDA data.",
+			"This is a development mock response.",
 			mealDescription),
 		Nutrition: NutritionData{
 			Calories:       baseCalories,
@@ -281,22 +119,8 @@ func generateMockNutrition(mealDescription string) NutritionResponse {
 		RawUSDAData: []interface{}{
 			map[string]interface{}{
 				"fdcId":       "123456",
-				"description": fmt.Sprintf("Mock USDA data for: %s", mealDescription),
+				"description": fmt.Sprintf("Mock data for: %s", mealDescription),
 				"dataType":    "Survey (FNDDS)",
-				"foodNutrients": []map[string]interface{}{
-					{
-						"nutrientId":   1008,
-						"nutrientName": "Energy",
-						"value":        baseCalories,
-						"unitName":     "kcal",
-					},
-					{
-						"nutrientId":   1003,
-						"nutrientName": "Protein",
-						"value":        math.Round(baseCalories*0.15/4*10) / 10,
-						"unitName":     "g",
-					},
-				},
 			},
 		},
 	}
@@ -304,8 +128,7 @@ func generateMockNutrition(mealDescription string) NutritionResponse {
 
 func generateChatResponse(question string, mealCount int) string {
 	return fmt.Sprintf("Mock chat response: Based on your %d meals, here's what I can tell you about '%s'. "+
-		"This is a development mock response. In production, Claude Sonnet would provide detailed insights "+
-		"based on your actual meal history data.", mealCount, question)
+		"This is a development mock response.", mealCount, question)
 }
 
 func healthHandler(w http.ResponseWriter, r *http.Request) {
@@ -353,14 +176,7 @@ func invokeAgentHandler(w http.ResponseWriter, r *http.Request) {
 	} else {
 		// This is a meal analysis request
 		mealDescription := extractMealDescription(req.Prompt)
-
-		var responseData NutritionResponse
-		if usdaMockURL != "" {
-			responseData = generateNutritionWithUSDA(mealDescription)
-		} else {
-			responseData = generateMockNutrition(mealDescription)
-		}
-
+		responseData := generateMockNutrition(mealDescription)
 		responseBytes, _ := json.MarshalIndent(responseData, "", "  ")
 		responseText = string(responseBytes)
 	}
@@ -404,16 +220,8 @@ func converseHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Generate response similar to invoke-agent
 	mealDescription := extractMealDescription(lastMessage)
-
-	var responseData NutritionResponse
-	if usdaMockURL != "" {
-		responseData = generateNutritionWithUSDA(mealDescription)
-	} else {
-		responseData = generateMockNutrition(mealDescription)
-	}
-
+	responseData := generateMockNutrition(mealDescription)
 	responseBytes, _ := json.MarshalIndent(responseData, "", "  ")
 
 	response := ConverseResponse{
@@ -447,12 +255,6 @@ func getEnvOrDefault(key, defaultValue string) string {
 func main() {
 	log.Printf("Starting mock AI service on port %s", port)
 	log.Println("This service mocks AWS Bedrock for local development")
-	if usdaMockURL != "" {
-		log.Printf("Using USDA service at: %s", usdaMockURL)
-		log.Println("Will fetch real nutrition data from USDA Food Data Central")
-	} else {
-		log.Println("USDA service not configured - using mock nutrition data")
-	}
 
 	http.HandleFunc("/health", healthHandler)
 	http.HandleFunc("/invoke-agent", invokeAgentHandler)
