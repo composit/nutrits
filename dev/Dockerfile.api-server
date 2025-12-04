@@ -12,8 +12,8 @@ RUN go mod download
 COPY server/ ./
 COPY dev/local-server.go ./
 
-# Build the local development server (excludes lambda build tag)
-RUN CGO_ENABLED=0 GOOS=linux go build -o local-server .
+# Build the local development server (requires dev build tag)
+RUN CGO_ENABLED=0 GOOS=linux go build -tags dev -o local-server .
 
 # Final stage - minimal runtime image
 FROM alpine:latest

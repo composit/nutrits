@@ -115,7 +115,7 @@ build: server-build mcp-build ui-build
 
 server-build:
 	@echo "Building main Lambda function..."
-	cd server && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda -o bootstrap .
+	cd server && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o bootstrap .
 	cd server && zip function.zip bootstrap
 
 mcp-build:

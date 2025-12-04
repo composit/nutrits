@@ -1,4 +1,4 @@
-//go:build !lambda
+//go:build dev
 
 // Package main provides a local HTTP server for development.
 // This allows running the application locally without AWS Lambda.

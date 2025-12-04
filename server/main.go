@@ -1,4 +1,4 @@
-//go:build lambda
+//go:build !dev
 
 // Package main implements a nutrition analysis Lambda function using AWS Bedrock.
 package main
