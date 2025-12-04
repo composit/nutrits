@@ -2,12 +2,10 @@
 package handlers
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
+	"net/http"
 
-	"github.com/aws/aws-lambda-go/events"
 	"github.com/mr_mattr/nutrits/server/internal/ai"
 	"github.com/mr_mattr/nutrits/server/internal/db"
 	"github.com/mr_mattr/nutrits/server/internal/middleware"
@@ -34,34 +32,39 @@ func NewChatHandler(mealsStore *db.MealsStore, aiAgent *ai.NutritionAgent) *Chat
 }
 
 // ChatMealHistory allows users to chat with their meal history data.
-func (h *ChatHandler) ChatMealHistory(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+func (h *ChatHandler) ChatMealHistory(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	logger := middleware.GetLogger(ctx)
 	logger.Info("Processing meal history chat request")
+
 	userID := middleware.GetUserID(ctx)
 
 	var chatReq models.ChatMealRequest
-	if err := json.Unmarshal([]byte(request.Body), &chatReq); err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&chatReq); err != nil {
 		logger.Error("Failed to unmarshal chat request body", "error", err)
-		return errorResponse(StatusBadRequest, "Invalid request body"), nil
+		Error(w, http.StatusBadRequest, "Invalid request body")
+		return
 	}
 
 	if chatReq.Question == "" {
 		logger.Warn("Empty question provided")
-		return errorResponse(StatusBadRequest, "Question is required"), nil
+		Error(w, http.StatusBadRequest, "Question is required")
+		return
 	}
 
 	if len(chatReq.Question) > maxChatQuestionLength {
 		logger.Warn("Chat question too long", "length", len(chatReq.Question))
-		return errorResponse(StatusBadRequest, "Question must be less than 1000 characters"), nil
+		Error(w, http.StatusBadRequest, "Question must be less than 1000 characters")
+		return
 	}
 
-	// Get user's meal history
 	meals, err := h.mealsStore.GetUserMeals(userID, MealHistoryLimit)
 	if err != nil {
 		logger.Error("Failed to query meal history for chat", "error", err)
-		return errorResponse(StatusInternalError, "Failed to query meal history"), nil
+		Error(w, http.StatusInternalServerError, "Failed to query meal history")
+		return
 	}
 
-	// Create meal summary for agent
 	mealSummary := make([]map[string]any, len(meals))
 	for i, meal := range meals {
 		mealSummary[i] = map[string]any{
@@ -72,7 +75,6 @@ func (h *ChatHandler) ChatMealHistory(ctx context.Context, logger *slog.Logger, 
 		}
 	}
 
-	// Create comprehensive prompt for agent
 	mealData, _ := json.MarshalIndent(mealSummary, "", "  ")
 	prompt := fmt.Sprintf(`Here is a user's meal history data followed by their question about it:
 
@@ -87,18 +89,15 @@ Please analyze the meal history and provide helpful insights to answer the user'
 	response, err := h.aiAgent.InvokeAgent(ctx, logger, prompt)
 	if err != nil {
 		logger.Error("Failed to invoke agent for chat", "error", err)
-		return errorResponse(StatusInternalError, "Failed to analyze meal history"), nil
+		Error(w, http.StatusInternalServerError, "Failed to analyze meal history")
+		return
 	}
 
 	logger.Info("Agent meal history chat analysis completed successfully")
 
-	return events.APIGatewayProxyResponse{
-		StatusCode: StatusOK,
-		Headers:    corsHeaders(),
-		Body: jsonString(map[string]any{
-			"question":       chatReq.Question,
-			"response":       response,
-			"meals_analyzed": len(meals),
-		}),
-	}, nil
+	JSON(w, http.StatusOK, map[string]any{
+		"question":       chatReq.Question,
+		"response":       response,
+		"meals_analyzed": len(meals),
+	})
 }

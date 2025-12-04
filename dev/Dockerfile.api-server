@@ -9,10 +9,10 @@ COPY server/go.mod server/go.sum ./
 RUN go mod download
 
 # Copy source code
-COPY server/*.go ./
+COPY server/ ./
 COPY dev/local-server.go ./
 
-# Build the local development server
+# Build the local development server (excludes lambda build tag)
 RUN CGO_ENABLED=0 GOOS=linux go build -o local-server .
 
 # Final stage - minimal runtime image

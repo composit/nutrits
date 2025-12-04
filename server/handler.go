@@ -8,9 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 
-	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -30,18 +30,18 @@ var (
 	ErrMissingConfig = errors.New("missing required configuration")
 )
 
-// Handler contains dependencies for the Lambda function.
-type Handler struct {
-	database       *sql.DB
-	secretsClient  *secretsmanager.Client
-	router         *handlers.Router
+// App contains the application dependencies and HTTP handler.
+type App struct {
+	database      *sql.DB
+	secretsClient *secretsmanager.Client
+	router        *handlers.Router
+	logger        *slog.Logger
 }
 
-// NewHandler creates a new Lambda handler with initialized AWS clients and database connection.
-func NewHandler(ctx context.Context, logger *slog.Logger) (*Handler, error) {
-	logger.Info("Initializing Lambda handler")
+// NewApp creates a new application with initialized AWS clients and database connection.
+func NewApp(ctx context.Context, logger *slog.Logger) (*App, error) {
+	logger.Info("Initializing application")
 
-	// Validate configuration first
 	if err := validateConfig(logger); err != nil {
 		return nil, err
 	}
@@ -52,17 +52,18 @@ func NewHandler(ctx context.Context, logger *slog.Logger) (*Handler, error) {
 		return nil, fmt.Errorf("unable to load SDK config: %w", err)
 	}
 
-	h := &Handler{
+	app := &App{
 		secretsClient: secretsmanager.NewFromConfig(cfg),
+		logger:        logger,
 	}
 
-	if initErr := h.initDB(ctx, logger); initErr != nil {
+	if initErr := app.initDB(ctx, logger); initErr != nil {
 		return nil, fmt.Errorf("failed to initialize database: %w", initErr)
 	}
 
-	// Create all the stores and services
-	mealsStore := db.NewMealsStore(h.database)
-	usersStore := db.NewUsersStore(h.database)
+	// Create stores and services
+	mealsStore := db.NewMealsStore(app.database)
+	usersStore := db.NewUsersStore(app.database)
 	bedrockAgentClient := bedrockagentruntime.NewFromConfig(cfg)
 	dynamoClient := dynamodb.NewFromConfig(cfg)
 	aiAgent := ai.NewNutritionAgent(bedrockAgentClient)
@@ -74,38 +75,35 @@ func NewHandler(ctx context.Context, logger *slog.Logger) (*Handler, error) {
 	authHandler := handlers.NewAuthHandler(usersStore)
 	jobsHandler := handlers.NewJobsHandler(jobsStore)
 
-	// Create router
-	h.router = handlers.NewRouter(mealsHandler, chatHandler, authHandler, jobsHandler)
+	// Create router (implements http.Handler)
+	app.router = handlers.NewRouter(logger, mealsHandler, chatHandler, authHandler, jobsHandler)
 
-	logger.Info("Lambda handler initialized successfully")
-	return h, nil
+	logger.Info("Application initialized successfully")
+	return app, nil
 }
 
-// handleRequest routes incoming requests to the router.
-func (h *Handler) handleRequest(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
-	return h.router.HandleRequest(ctx, logger, request)
+// Handler returns the application's HTTP handler.
+func (app *App) Handler() http.Handler {
+	return app.router
 }
 
 // initDB initializes the database connection.
-func (h *Handler) initDB(ctx context.Context, logger *slog.Logger) error {
+func (app *App) initDB(ctx context.Context, logger *slog.Logger) error {
 	logger.Info("Initializing database connection")
 
-	password, err := h.getDBPassword(ctx, logger)
+	password, err := app.getDBPassword(ctx, logger)
 	if err != nil {
 		logger.Error("Failed to retrieve database password", "error", err)
 		return fmt.Errorf("failed to get DB password: %w", err)
 	}
 
 	logger.Info("Successfully retrieved database password")
-
-	// Log connection details for debugging (without password)
 	logger.Info("Database connection details",
 		"host", os.Getenv("DB_HOST"),
 		"port", os.Getenv("DB_PORT"),
 		"user", os.Getenv("DB_USER"),
 		"dbname", os.Getenv("DB_NAME"))
 
-	// Use sslmode=disable for local development, sslmode=require for production
 	sslMode := "require"
 	if os.Getenv("BEDROCK_MOCK_URL") != "" {
 		sslMode = "disable"
@@ -130,14 +128,14 @@ func (h *Handler) initDB(ctx context.Context, logger *slog.Logger) error {
 		return fmt.Errorf("failed to ping database: %w", pingErr)
 	}
 
-	h.database = database
+	app.database = database
 	logger.Info("Database connection established successfully")
 
 	return nil
 }
 
 // getDBPassword retrieves the database password from AWS Secrets Manager or environment variable.
-func (h *Handler) getDBPassword(ctx context.Context, logger *slog.Logger) (string, error) {
+func (app *App) getDBPassword(ctx context.Context, logger *slog.Logger) (string, error) {
 	// In local development mode, use the DB_PASSWORD environment variable
 	if os.Getenv("BEDROCK_MOCK_URL") != "" {
 		password := os.Getenv("DB_PASSWORD")
@@ -154,7 +152,7 @@ func (h *Handler) getDBPassword(ctx context.Context, logger *slog.Logger) (strin
 		return "", ErrSecretARNNotSet
 	}
 
-	result, err := h.secretsClient.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{
+	result, err := app.secretsClient.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{
 		SecretId: &secretARN,
 	})
 	if err != nil {
@@ -163,7 +161,6 @@ func (h *Handler) getDBPassword(ctx context.Context, logger *slog.Logger) (strin
 
 	logger.Info("Retrieved secret from Secrets Manager", "version_id", *result.VersionId)
 
-	// Parse JSON secret
 	var secret struct {
 		Password string `json:"password"`
 	}
@@ -171,7 +168,6 @@ func (h *Handler) getDBPassword(ctx context.Context, logger *slog.Logger) (strin
 		return "", fmt.Errorf("failed to parse secret JSON: %w", err)
 	}
 
-	// Log password length for debugging (never log actual password)
 	logger.Info("Password retrieved from secret", "password_length", len(secret.Password))
 
 	return secret.Password, nil
@@ -179,16 +175,13 @@ func (h *Handler) getDBPassword(ctx context.Context, logger *slog.Logger) (strin
 
 // validateConfig checks that all required environment variables are set.
 func validateConfig(logger *slog.Logger) error {
-	// Check if running in local development mode
 	isLocalMode := os.Getenv("BEDROCK_MOCK_URL") != ""
 
 	requiredVars := map[string]string{
 		"JWT_SECRET": os.Getenv("JWT_SECRET"),
 	}
 
-	// Add database configuration based on mode
 	if isLocalMode {
-		// Local mode uses direct DB credentials
 		logger.Info("Running in local development mode")
 		requiredVars["DB_HOST"] = os.Getenv("DB_HOST")
 		requiredVars["DB_PORT"] = os.Getenv("DB_PORT")
@@ -196,7 +189,6 @@ func validateConfig(logger *slog.Logger) error {
 		requiredVars["DB_NAME"] = os.Getenv("DB_NAME")
 		requiredVars["DB_PASSWORD"] = os.Getenv("DB_PASSWORD")
 	} else {
-		// Production mode uses AWS Secrets Manager
 		logger.Info("Running in production mode")
 		requiredVars["DB_SECRET_ARN"] = os.Getenv("DB_SECRET_ARN")
 		requiredVars["BEDROCK_MODEL_ID"] = os.Getenv("BEDROCK_MODEL_ID")

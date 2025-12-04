@@ -3,7 +3,6 @@ package middleware
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aws/aws-lambda-go/events"
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -23,6 +21,10 @@ type contextKey string
 const (
 	// UserIDKey is the context key for user ID.
 	UserIDKey contextKey = "user_id"
+	// LoggerKey is the context key for the request logger.
+	LoggerKey contextKey = "logger"
+	// CorrelationIDKey is the context key for correlation ID.
+	CorrelationIDKey contextKey = "correlation_id"
 )
 
 var (
@@ -30,64 +32,69 @@ var (
 	ErrInvalidToken = errors.New("invalid token")
 )
 
-// AuthMiddleware wraps a handler with JWT authentication.
-type AuthMiddleware struct{}
+// Auth is middleware that validates JWT tokens and adds user ID to context.
+func Auth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		logger := GetLogger(r.Context())
 
-// NewAuthMiddleware creates a new AuthMiddleware.
-func NewAuthMiddleware() *AuthMiddleware {
-	return &AuthMiddleware{}
+		authHeader := r.Header.Get("Authorization")
+		if authHeader == "" {
+			logger.Warn("Missing authorization header")
+			writeAuthError(w, "Authorization header required")
+			return
+		}
+
+		tokenString := strings.TrimPrefix(authHeader, "Bearer ")
+		if tokenString == authHeader {
+			logger.Warn("Invalid authorization header format")
+			writeAuthError(w, "Bearer token required")
+			return
+		}
+
+		userID, err := ValidateJWT(tokenString)
+		if err != nil {
+			logger.Warn("Invalid JWT token", "error", err)
+			writeAuthError(w, "Invalid token")
+			return
+		}
+
+		// Add user ID to context and logger
+		ctx := WithUserID(r.Context(), userID)
+		ctx = WithLogger(ctx, logger.With("user_id", userID))
+
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }
 
-// Wrap wraps a handler with authentication logic.
-func (m *AuthMiddleware) Wrap(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest, handler func(context.Context, *slog.Logger, *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error)) (events.APIGatewayProxyResponse, error) {
-	authHeader := request.Headers["Authorization"]
-	if authHeader == "" {
-		authHeader = request.Headers["authorization"] // case insensitive fallback
+func writeAuthError(w http.ResponseWriter, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.WriteHeader(http.StatusUnauthorized)
+	fmt.Fprintf(w, `{"error": "%s"}`, message)
+}
+
+// RequestLogger is middleware that adds a logger with correlation ID to the context.
+func RequestLogger(baseLogger *slog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			correlationID := r.Header.Get("X-Correlation-ID")
+			if correlationID == "" {
+				correlationID = r.Header.Get("x-correlation-id")
+			}
+			if correlationID == "" {
+				correlationID = "unknown"
+			}
+
+			logger := baseLogger.With("correlation_id", correlationID)
+			logger.Info("Request received", "path", r.URL.Path, "method", r.Method)
+
+			ctx := r.Context()
+			ctx = WithLogger(ctx, logger)
+			ctx = WithCorrelationID(ctx, correlationID)
+
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
 	}
-
-	if authHeader == "" {
-		logger.Warn("Missing authorization header")
-		return events.APIGatewayProxyResponse{
-			StatusCode: http.StatusUnauthorized,
-			Headers: map[string]string{
-				"Access-Control-Allow-Origin": "*",
-				"Content-Type":                "application/json",
-			},
-			Body: jsonString(map[string]string{"error": "Authorization header required"}),
-		}, nil
-	}
-
-	tokenString := strings.TrimPrefix(authHeader, "Bearer ")
-	if tokenString == authHeader {
-		logger.Warn("Invalid authorization header format")
-		return events.APIGatewayProxyResponse{
-			StatusCode: http.StatusUnauthorized,
-			Headers: map[string]string{
-				"Access-Control-Allow-Origin": "*",
-				"Content-Type":                "application/json",
-			},
-			Body: jsonString(map[string]string{"error": "Bearer token required"}),
-		}, nil
-	}
-
-	userID, err := ValidateJWT(tokenString)
-	if err != nil {
-		logger.Warn("Invalid JWT token", "error", err)
-		return events.APIGatewayProxyResponse{
-			StatusCode: http.StatusUnauthorized,
-			Headers: map[string]string{
-				"Access-Control-Allow-Origin": "*",
-				"Content-Type":                "application/json",
-			},
-			Body: jsonString(map[string]string{"error": "Invalid token"}),
-		}, nil
-	}
-
-	// Add user ID to context
-	ctx = WithUserID(ctx, userID)
-	logger = logger.With("user_id", userID)
-
-	return handler(ctx, logger, request)
 }
 
 // GenerateJWT creates a JWT token for a user
@@ -157,8 +164,28 @@ func GetUserID(ctx context.Context) int {
 	return 0
 }
 
-// jsonString converts any value to a JSON string (helper for responses).
-func jsonString(v any) string {
-	b, _ := json.Marshal(v)
-	return string(b)
+// WithLogger adds a logger to context
+func WithLogger(ctx context.Context, logger *slog.Logger) context.Context {
+	return context.WithValue(ctx, LoggerKey, logger)
+}
+
+// GetLogger retrieves logger from context
+func GetLogger(ctx context.Context) *slog.Logger {
+	if logger, ok := ctx.Value(LoggerKey).(*slog.Logger); ok {
+		return logger
+	}
+	return slog.Default()
+}
+
+// WithCorrelationID adds correlation ID to context
+func WithCorrelationID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, CorrelationIDKey, id)
+}
+
+// GetCorrelationID retrieves correlation ID from context
+func GetCorrelationID(ctx context.Context) string {
+	if id, ok := ctx.Value(CorrelationIDKey).(string); ok {
+		return id
+	}
+	return "unknown"
 }

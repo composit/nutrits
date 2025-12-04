@@ -2,11 +2,8 @@
 package handlers
 
 import (
-	"context"
-	"log/slog"
-	"strings"
+	"net/http"
 
-	"github.com/aws/aws-lambda-go/events"
 	"github.com/mr_mattr/nutrits/server/internal/jobs"
 	"github.com/mr_mattr/nutrits/server/internal/middleware"
 )
@@ -24,20 +21,16 @@ func NewJobsHandler(jobsStore *jobs.Store) *JobsHandler {
 }
 
 // GetJobStatus retrieves the status of a job.
-func (h *JobsHandler) GetJobStatus(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
-	// Extract job ID from path: /jobs/{jobId}
-	jobID := request.PathParameters["jobId"]
-	if jobID == "" {
-		// Fallback: try to extract from path
-		parts := strings.Split(request.Path, "/")
-		if len(parts) >= 3 {
-			jobID = parts[2]
-		}
-	}
+func (h *JobsHandler) GetJobStatus(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	logger := middleware.GetLogger(ctx)
 
+	// Go 1.22+ path parameter extraction
+	jobID := r.PathValue("jobId")
 	if jobID == "" {
 		logger.Warn("Missing job ID in request")
-		return errorResponse(StatusBadRequest, "Job ID is required"), nil
+		Error(w, http.StatusBadRequest, "Job ID is required")
+		return
 	}
 
 	userID := middleware.GetUserID(ctx)
@@ -46,18 +39,20 @@ func (h *JobsHandler) GetJobStatus(ctx context.Context, logger *slog.Logger, req
 	job, err := h.jobsStore.Get(ctx, jobID)
 	if err != nil {
 		logger.Error("Failed to get job", "error", err, "job_id", jobID)
-		return errorResponse(StatusInternalError, "Failed to get job status"), nil
+		Error(w, http.StatusInternalServerError, "Failed to get job status")
+		return
 	}
 
 	if job == nil {
 		logger.Warn("Job not found", "job_id", jobID)
-		return errorResponse(StatusNotFound, "Job not found"), nil
+		Error(w, http.StatusNotFound, "Job not found")
+		return
 	}
 
-	// Verify job belongs to user
 	if job.UserID != userID {
 		logger.Warn("Job does not belong to user", "job_id", jobID, "job_user_id", job.UserID, "request_user_id", userID)
-		return errorResponse(StatusNotFound, "Job not found"), nil
+		Error(w, http.StatusNotFound, "Job not found")
+		return
 	}
 
 	response := map[string]any{
@@ -77,9 +72,5 @@ func (h *JobsHandler) GetJobStatus(ctx context.Context, logger *slog.Logger, req
 	}
 
 	logger.Info("Job status retrieved", "job_id", jobID, "status", job.Status)
-	return events.APIGatewayProxyResponse{
-		StatusCode: StatusOK,
-		Headers:    corsHeaders(),
-		Body:       jsonString(response),
-	}, nil
+	JSON(w, http.StatusOK, response)
 }

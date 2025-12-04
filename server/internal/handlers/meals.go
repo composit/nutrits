@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"time"
 
-	"github.com/aws/aws-lambda-go/events"
 	"github.com/mr_mattr/nutrits/server/internal/ai"
 	"github.com/mr_mattr/nutrits/server/internal/db"
 	"github.com/mr_mattr/nutrits/server/internal/jobs"
@@ -38,41 +38,43 @@ func NewMealsHandler(mealsStore *db.MealsStore, aiAgent *ai.NutritionAgent, jobs
 }
 
 // AnalyzeMeal creates an async job to analyze a meal's nutritional content.
-// It returns immediately with a job ID that can be polled for results.
-func (h *MealsHandler) AnalyzeMeal(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+func (h *MealsHandler) AnalyzeMeal(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	logger := middleware.GetLogger(ctx)
 	logger.Info("Starting async meal analysis")
 
 	var mealReq models.MealRequest
-	if err := json.Unmarshal([]byte(request.Body), &mealReq); err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&mealReq); err != nil {
 		logger.Error("Failed to unmarshal request body", "error", err)
-		return errorResponse(StatusBadRequest, "Invalid request body"), nil
+		Error(w, http.StatusBadRequest, "Invalid request body")
+		return
 	}
 
 	if mealReq.Description == "" {
 		logger.Warn("Empty meal description provided")
-		return errorResponse(StatusBadRequest, "Meal description is required"), nil
+		Error(w, http.StatusBadRequest, "Meal description is required")
+		return
 	}
 
 	if len(mealReq.Description) > maxMealDescriptionLength {
 		logger.Warn("Meal description too long", "length", len(mealReq.Description))
-		return errorResponse(StatusBadRequest, "Meal description must be less than 2000 characters"), nil
+		Error(w, http.StatusBadRequest, "Meal description must be less than 2000 characters")
+		return
 	}
 
-	// Validate and set eaten_at time
 	if mealReq.EatenAt.IsZero() {
 		mealReq.EatenAt = time.Now()
 		logger.Info("No eaten_at provided, using current time")
 	}
 
 	userID := middleware.GetUserID(ctx)
-	correlationID := getCorrelationID(ctx)
+	correlationID := middleware.GetCorrelationID(ctx)
 
 	logger.Info("Meal description received",
 		"description_length", len(mealReq.Description),
 		"eaten_at", mealReq.EatenAt.Format(time.RFC3339),
 		"user_id", userID)
 
-	// Store request data for async processing
 	inputData := map[string]any{
 		"description":    mealReq.Description,
 		"eaten_at":       mealReq.EatenAt,
@@ -80,29 +82,22 @@ func (h *MealsHandler) AnalyzeMeal(ctx context.Context, logger *slog.Logger, req
 	}
 	inputJSON, _ := json.Marshal(inputData)
 
-	// Create job in DynamoDB
 	job, err := h.jobsStore.Create(ctx, userID, "analyze_meal", inputJSON)
 	if err != nil {
 		logger.Error("Failed to create job", "error", err)
-		return errorResponse(StatusInternalError, "Failed to start meal analysis"), nil
+		Error(w, http.StatusInternalServerError, "Failed to start meal analysis")
+		return
 	}
 
 	logger.Info("Job created, starting async processing", "job_id", job.JobID)
 
-	// Process the meal analysis synchronously (Lambda will handle the full request)
-	// The API Gateway timeout is the issue, but Lambda continues running
 	go h.processAnalyzeMealJob(context.Background(), logger, job.JobID, userID, correlationID, mealReq)
 
-	// Return job ID immediately
-	return events.APIGatewayProxyResponse{
-		StatusCode: StatusAccepted,
-		Headers:    corsHeaders(),
-		Body: jsonString(map[string]any{
-			"job_id":  job.JobID,
-			"status":  "pending",
-			"message": "Meal analysis started. Poll /jobs/" + job.JobID + " for results.",
-		}),
-	}, nil
+	JSON(w, http.StatusAccepted, map[string]any{
+		"job_id":  job.JobID,
+		"status":  "pending",
+		"message": "Meal analysis started. Poll /jobs/" + job.JobID + " for results.",
+	})
 }
 
 // processAnalyzeMealJob processes the meal analysis in the background.
@@ -110,7 +105,6 @@ func (h *MealsHandler) processAnalyzeMealJob(ctx context.Context, logger *slog.L
 	logger = logger.With("job_id", jobID)
 	logger.Info("Processing meal analysis job")
 
-	// Update job status to processing
 	if err := h.jobsStore.UpdateStatus(ctx, jobID, jobs.StatusProcessing); err != nil {
 		logger.Error("Failed to update job status to processing", "error", err)
 	}
@@ -162,7 +156,6 @@ Make your best estimate based on typical serving sizes and common preparations i
 		RawUSDAData json.RawMessage        `json:"raw_usda_data,omitempty"`
 	}
 
-	// Extract JSON from agent's response
 	jsonResponse := extractJSON(response)
 	nonJSONText := extractNonJSON(response, jsonResponse)
 
@@ -193,7 +186,6 @@ Make your best estimate based on typical serving sizes and common preparations i
 
 	logger.Info("Meal analysis completed successfully", "meal_id", mealID)
 
-	// Build result - include all fields expected by MealHistory component
 	resultData := map[string]any{
 		"id":               mealID,
 		"correlation_id":   correlationID,
@@ -217,33 +209,37 @@ Make your best estimate based on typical serving sizes and common preparations i
 }
 
 // GetMealHistory retrieves a user's meal history.
-func (h *MealsHandler) GetMealHistory(ctx context.Context, logger *slog.Logger, _ *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+func (h *MealsHandler) GetMealHistory(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	logger := middleware.GetLogger(ctx)
 	logger.Info("Fetching meal history")
+
 	userID := middleware.GetUserID(ctx)
 
 	meals, err := h.mealsStore.GetUserMeals(userID, MealHistoryLimit)
 	if err != nil {
 		logger.Error("Failed to query meal history", "error", err)
-		return errorResponse(StatusInternalError, "Failed to query meal history"), nil
+		Error(w, http.StatusInternalServerError, "Failed to query meal history")
+		return
 	}
 
 	logger.Info("Meal history retrieved successfully", "count", len(meals))
-	return events.APIGatewayProxyResponse{
-		StatusCode: StatusOK,
-		Headers:    corsHeaders(),
-		Body:       jsonString(meals),
-	}, nil
+	JSON(w, http.StatusOK, meals)
 }
 
 // DeleteMeal deletes a meal from the user's history.
-func (h *MealsHandler) DeleteMeal(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+func (h *MealsHandler) DeleteMeal(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	logger := middleware.GetLogger(ctx)
 	logger.Info("Deleting meal")
-	userID := middleware.GetUserID(ctx)
 
-	mealID := request.QueryStringParameters["id"]
+	userID := middleware.GetUserID(ctx)
+	mealID := r.URL.Query().Get("id")
+
 	if mealID == "" {
 		logger.Warn("Missing meal ID in delete request")
-		return errorResponse(StatusBadRequest, "Meal ID is required"), nil
+		Error(w, http.StatusBadRequest, "Meal ID is required")
+		return
 	}
 
 	logger.Info("Attempting to delete meal", "meal_id", mealID, "user_id", userID)
@@ -251,18 +247,16 @@ func (h *MealsHandler) DeleteMeal(ctx context.Context, logger *slog.Logger, requ
 	found, err := h.mealsStore.Delete(mealID, userID)
 	if err != nil {
 		logger.Error("Failed to delete meal", "error", err, "meal_id", mealID)
-		return errorResponse(StatusInternalError, "Failed to delete meal"), nil
+		Error(w, http.StatusInternalServerError, "Failed to delete meal")
+		return
 	}
 
 	if !found {
 		logger.Warn("Meal not found or does not belong to user", "meal_id", mealID, "user_id", userID)
-		return errorResponse(StatusNotFound, "Meal not found"), nil
+		Error(w, http.StatusNotFound, "Meal not found")
+		return
 	}
 
 	logger.Info("Meal deleted successfully", "meal_id", mealID)
-	return events.APIGatewayProxyResponse{
-		StatusCode: StatusOK,
-		Headers:    corsHeaders(),
-		Body:       jsonString(map[string]string{"message": "Meal deleted successfully"}),
-	}, nil
+	JSON(w, http.StatusOK, map[string]string{"message": "Meal deleted successfully"})
 }

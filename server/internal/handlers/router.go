@@ -2,83 +2,81 @@
 package handlers
 
 import (
-	"context"
 	"log/slog"
+	"net/http"
 	"strings"
 
-	"github.com/aws/aws-lambda-go/events"
 	"github.com/mr_mattr/nutrits/server/internal/middleware"
 )
 
-// Router handles request routing to appropriate handlers.
+// Router handles HTTP request routing.
 type Router struct {
-	mealsHandler *MealsHandler
-	chatHandler  *ChatHandler
-	authHandler  *AuthHandler
-	jobsHandler  *JobsHandler
-	authMW       *middleware.AuthMiddleware
+	mux    *http.ServeMux
+	logger *slog.Logger
 }
 
-// NewRouter creates a new Router with all handlers.
-func NewRouter(mealsHandler *MealsHandler, chatHandler *ChatHandler, authHandler *AuthHandler, jobsHandler *JobsHandler) *Router {
-	return &Router{
-		mealsHandler: mealsHandler,
-		chatHandler:  chatHandler,
-		authHandler:  authHandler,
-		jobsHandler:  jobsHandler,
-		authMW:       middleware.NewAuthMiddleware(),
-	}
+// NewRouter creates a new Router with all handlers configured.
+func NewRouter(
+	logger *slog.Logger,
+	mealsHandler *MealsHandler,
+	chatHandler *ChatHandler,
+	authHandler *AuthHandler,
+	jobsHandler *JobsHandler,
+) *Router {
+	mux := http.NewServeMux()
+	r := &Router{mux: mux, logger: logger}
+
+	// Public routes (no auth required)
+	mux.HandleFunc("POST /register", authHandler.Register)
+	mux.HandleFunc("POST /login", authHandler.Login)
+
+	// Protected routes (auth required)
+	mux.Handle("POST /analyze-meal", middleware.Auth(http.HandlerFunc(mealsHandler.AnalyzeMeal)))
+	mux.Handle("GET /meals", middleware.Auth(http.HandlerFunc(mealsHandler.GetMealHistory)))
+	mux.Handle("DELETE /meals", middleware.Auth(http.HandlerFunc(mealsHandler.DeleteMeal)))
+	mux.Handle("POST /chat-meals", middleware.Auth(http.HandlerFunc(chatHandler.ChatMealHistory)))
+	mux.Handle("GET /jobs/{jobId}", middleware.Auth(http.HandlerFunc(jobsHandler.GetJobStatus)))
+
+	return r
 }
 
-// HandleRequest routes incoming requests to the appropriate handler.
-func (r *Router) HandleRequest(ctx context.Context, logger *slog.Logger, request *events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
-	// Extract correlation ID from headers
-	correlationID := request.Headers["X-Correlation-ID"]
-	if correlationID == "" {
-		correlationID = request.Headers["x-correlation-id"] // case insensitive fallback
-	}
-	if correlationID == "" {
-		correlationID = "unknown"
+// ServeHTTP implements http.Handler.
+func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	// Handle CORS preflight
+	if req.Method == http.MethodOptions {
+		HandleCORS(w, req)
+		return
 	}
 
-	// Add correlation ID to context and create logger with correlation ID
-	ctx = withCorrelationID(ctx, correlationID)
-	logger = loggerWithCorrelationID(logger, ctx)
-
-	logger.Info("Request received", "path", request.Path, "method", request.HTTPMethod)
-
-	switch {
-	case request.Path == "/register":
-		return r.authHandler.Register(ctx, logger, request)
-	case request.Path == "/login":
-		return r.authHandler.Login(ctx, logger, request)
-	case request.Path == "/analyze-meal":
-		return r.authMW.Wrap(ctx, logger, request, r.mealsHandler.AnalyzeMeal)
-	case request.Path == "/meals":
-		if request.HTTPMethod == "DELETE" {
-			return r.authMW.Wrap(ctx, logger, request, r.mealsHandler.DeleteMeal)
-		}
-		return r.authMW.Wrap(ctx, logger, request, r.mealsHandler.GetMealHistory)
-	case request.Path == "/chat-meals":
-		return r.authMW.Wrap(ctx, logger, request, r.chatHandler.ChatMealHistory)
-	case strings.HasPrefix(request.Path, "/jobs/"):
-		return r.authMW.Wrap(ctx, logger, request, r.jobsHandler.GetJobStatus)
-	default:
-		logger.Warn("Unknown path requested", "path", request.Path)
-		return events.APIGatewayProxyResponse{
-			StatusCode: StatusNotFound,
-			Body:       jsonString(map[string]string{"error": "Not found"}),
-		}, nil
-	}
+	// Apply request logger middleware
+	handler := middleware.RequestLogger(r.logger)(r.mux)
+	handler.ServeHTTP(w, req)
 }
 
-// withCorrelationID adds correlation ID to context
-func withCorrelationID(ctx context.Context, correlationID string) context.Context {
-	return context.WithValue(ctx, CorrelationIDKey, correlationID)
+// Handler returns the router as an http.Handler.
+func (r *Router) Handler() http.Handler {
+	return r
 }
 
-// loggerWithCorrelationID creates a logger with correlation ID field
-func loggerWithCorrelationID(logger *slog.Logger, ctx context.Context) *slog.Logger {
-	correlationID := getCorrelationID(ctx)
-	return logger.With("correlation_id", correlationID)
+// methodPath extracts method and path for routing decisions.
+// This is a helper for handlers that need to check the request method.
+func methodPath(r *http.Request) (method, path string) {
+	return r.Method, r.URL.Path
+}
+
+// pathParam extracts a path parameter from the URL.
+// For paths like /jobs/{jobId}, call pathParam(r, "jobId").
+func pathParam(r *http.Request, name string) string {
+	// Go 1.22+ stores path parameters in the request
+	return r.PathValue(name)
+}
+
+// queryParam extracts a query parameter from the URL.
+func queryParam(r *http.Request, name string) string {
+	return r.URL.Query().Get(name)
+}
+
+// hasPrefix checks if the request path has the given prefix.
+func hasPrefix(r *http.Request, prefix string) bool {
+	return strings.HasPrefix(r.URL.Path, prefix)
 }
