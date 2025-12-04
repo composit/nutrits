@@ -16,6 +16,11 @@ import (
 	"github.com/mr_mattr/nutrits/server/models"
 )
 
+// Input length limits
+const (
+	maxMealDescriptionLength = 2000
+)
+
 // MealsHandler handles meal-related operations.
 type MealsHandler struct {
 	mealsStore *db.MealsStore
@@ -46,6 +51,11 @@ func (h *MealsHandler) AnalyzeMeal(ctx context.Context, logger *slog.Logger, req
 	if mealReq.Description == "" {
 		logger.Warn("Empty meal description provided")
 		return errorResponse(StatusBadRequest, "Meal description is required"), nil
+	}
+
+	if len(mealReq.Description) > maxMealDescriptionLength {
+		logger.Warn("Meal description too long", "length", len(mealReq.Description))
+		return errorResponse(StatusBadRequest, "Meal description must be less than 2000 characters"), nil
 	}
 
 	// Validate and set eaten_at time

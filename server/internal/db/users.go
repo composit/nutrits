@@ -38,3 +38,29 @@ func (s *UsersStore) GetByEmail(email string) (*models.User, string, error) {
 
 	return &user, passwordHash, nil
 }
+
+// Create inserts a new user into the database.
+func (s *UsersStore) Create(email, passwordHash, firstName, lastName string) (*models.User, error) {
+	var user models.User
+
+	err := s.db.QueryRow(`
+		INSERT INTO users (email, password_hash, first_name, last_name)
+		VALUES ($1, $2, $3, $4)
+		RETURNING id, email, first_name, last_name, created_at`,
+		email, passwordHash, toNullString(firstName), toNullString(lastName),
+	).Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.CreatedAt)
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to create user: %w", err)
+	}
+
+	return &user, nil
+}
+
+// toNullString converts a string to sql.NullString
+func toNullString(s string) sql.NullString {
+	if s == "" {
+		return sql.NullString{String: "", Valid: false}
+	}
+	return sql.NullString{String: s, Valid: true}
+}

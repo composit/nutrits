@@ -55,6 +55,19 @@
           />
         </div>
 
+        <div v-if="!isLogin" class="form-group">
+          <label for="inviteCode" class="form-label">Invite Code</label>
+          <input
+            id="inviteCode"
+            v-model="formData.invite_code"
+            type="text"
+            class="form-input"
+            placeholder="Enter your invite code"
+            required
+            :disabled="isLoading"
+          />
+        </div>
+
         <button 
           type="submit" 
           class="auth-button"
@@ -102,11 +115,16 @@ export default {
       email: '',
       password: '',
       first_name: '',
-      last_name: ''
+      last_name: '',
+      invite_code: ''
     })
 
     const isFormValid = computed(() => {
-      return formData.value.email.trim() && formData.value.password.trim()
+      const basicValid = formData.value.email.trim() && formData.value.password.trim()
+      if (!isLogin.value) {
+        return basicValid && formData.value.invite_code.trim()
+      }
+      return basicValid
     })
 
     const toggleMode = () => {
@@ -117,7 +135,8 @@ export default {
         email: '',
         password: '',
         first_name: '',
-        last_name: ''
+        last_name: '',
+        invite_code: ''
       }
     }
 

@@ -138,6 +138,12 @@ func CheckPasswordHash(password, hash string) bool {
 	return err == nil
 }
 
+// HashPassword generates a bcrypt hash of the password
+func HashPassword(password string) (string, error) {
+	bytes, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	return string(bytes), err
+}
+
 // WithUserID adds user ID to context
 func WithUserID(ctx context.Context, userID int) context.Context {
 	return context.WithValue(ctx, UserIDKey, userID)

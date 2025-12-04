@@ -4,6 +4,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 
 	"github.com/aws/aws-lambda-go/events"
@@ -12,6 +13,7 @@ import (
 // HTTP status codes
 const (
 	StatusOK            = 200
+	StatusCreated       = 201
 	StatusAccepted      = 202
 	StatusBadRequest    = 400
 	StatusNotFound      = 404
@@ -42,9 +44,15 @@ func jsonString(v any) string {
 }
 
 // corsHeaders returns standard CORS headers for API responses.
+// The allowed origin is read from the CORS_ALLOWED_ORIGIN environment variable.
+// If not set, it defaults to restricting to no origin (empty string).
 func corsHeaders() map[string]string {
+	allowedOrigin := os.Getenv("CORS_ALLOWED_ORIGIN")
+	if allowedOrigin == "" {
+		allowedOrigin = "https://nutrits.com" // Safe default
+	}
 	return map[string]string{
-		"Access-Control-Allow-Origin":  "*",
+		"Access-Control-Allow-Origin":  allowedOrigin,
 		"Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
 		"Access-Control-Allow-Headers": "Content-Type, Authorization, X-Correlation-ID",
 	}

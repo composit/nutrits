@@ -87,3 +87,15 @@ variable "grafana_loki_api_key" {
   type        = string
   sensitive   = true
 }
+
+variable "invite_code" {
+  description = "Invite code required for user registration"
+  type        = string
+  sensitive   = true
+}
+
+variable "cors_allowed_origin" {
+  description = "Allowed origin for CORS (e.g., https://nutrits.com)"
+  type        = string
+  default     = "https://nutrits.com"
+}

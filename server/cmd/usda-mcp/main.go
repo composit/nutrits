@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -119,8 +118,9 @@ func searchFoods(ctx context.Context, logger *slog.Logger, req USDASearchRequest
 		req.PageSize = MaxPageSize
 	}
 
-	searchURL := fmt.Sprintf("%s/foods/search?api_key=%s&query=%s&pageSize=%d",
-		USDABaseURL, apiKey, url.QueryEscape(req.Query), req.PageSize)
+	// Use query parameters without API key (key goes in header)
+	searchURL := fmt.Sprintf("%s/foods/search?query=%s&pageSize=%d",
+		USDABaseURL, url.QueryEscape(req.Query), req.PageSize)
 
 	logger.Info("Searching USDA database", "query", req.Query, "pageSize", req.PageSize)
 
@@ -128,6 +128,9 @@ func searchFoods(ctx context.Context, logger *slog.Logger, req USDASearchRequest
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
+
+	// Use X-Api-Key header instead of query parameter for security
+	httpReq.Header.Set("X-Api-Key", apiKey)
 
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Do(httpReq)
@@ -137,8 +140,8 @@ func searchFoods(ctx context.Context, logger *slog.Logger, req USDASearchRequest
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		logger.Error("USDA API error", "status", resp.StatusCode, "body", string(body))
+		// Don't log full body to avoid leaking sensitive information
+		logger.Error("USDA API error", "status", resp.StatusCode)
 		return nil, fmt.Errorf("USDA API returned status %d", resp.StatusCode)
 	}
 
@@ -155,7 +158,8 @@ func searchFoods(ctx context.Context, logger *slog.Logger, req USDASearchRequest
 func getFoodDetails(ctx context.Context, logger *slog.Logger, fdcID int) (*USDAFoodResponse, error) {
 	apiKey := os.Getenv("USDA_API_KEY")
 
-	detailURL := fmt.Sprintf("%s/food/%d?api_key=%s", USDABaseURL, fdcID, apiKey)
+	// URL without API key (key goes in header)
+	detailURL := fmt.Sprintf("%s/food/%d", USDABaseURL, fdcID)
 
 	logger.Info("Getting food details", "fdcId", fdcID)
 
@@ -163,6 +167,9 @@ func getFoodDetails(ctx context.Context, logger *slog.Logger, fdcID int) (*USDAF
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
+
+	// Use X-Api-Key header instead of query parameter for security
+	httpReq.Header.Set("X-Api-Key", apiKey)
 
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Do(httpReq)
@@ -172,8 +179,8 @@ func getFoodDetails(ctx context.Context, logger *slog.Logger, fdcID int) (*USDAF
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		logger.Error("USDA API error", "status", resp.StatusCode, "body", string(body))
+		// Don't log full body to avoid leaking sensitive information
+		logger.Error("USDA API error", "status", resp.StatusCode)
 		return nil, fmt.Errorf("USDA API returned status %d", resp.StatusCode)
 	}
 

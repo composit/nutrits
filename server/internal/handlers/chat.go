@@ -14,6 +14,11 @@ import (
 	"github.com/mr_mattr/nutrits/server/models"
 )
 
+// Input length limits
+const (
+	maxChatQuestionLength = 1000
+)
+
 // ChatHandler handles chat-related operations.
 type ChatHandler struct {
 	mealsStore *db.MealsStore
@@ -42,6 +47,11 @@ func (h *ChatHandler) ChatMealHistory(ctx context.Context, logger *slog.Logger, 
 	if chatReq.Question == "" {
 		logger.Warn("Empty question provided")
 		return errorResponse(StatusBadRequest, "Question is required"), nil
+	}
+
+	if len(chatReq.Question) > maxChatQuestionLength {
+		logger.Warn("Chat question too long", "length", len(chatReq.Question))
+		return errorResponse(StatusBadRequest, "Question must be less than 1000 characters"), nil
 	}
 
 	// Get user's meal history

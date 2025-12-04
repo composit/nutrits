@@ -245,7 +245,7 @@ resource "aws_api_gateway_stage" "prod" {
   stage_name    = "prod"
 
   xray_tracing_enabled = true
-  
+
   depends_on = [aws_api_gateway_account.main]
 
   access_log_settings {
@@ -262,6 +262,51 @@ resource "aws_api_gateway_stage" "prod" {
       protocol       = "$context.protocol"
       responseLength = "$context.responseLength"
     })
+  }
+}
+
+# API Gateway throttling via method settings
+resource "aws_api_gateway_method_settings" "all" {
+  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
+  stage_name  = aws_api_gateway_stage.prod.stage_name
+  method_path = "*/*"
+
+  settings {
+    # Throttling settings
+    throttling_burst_limit = 100  # Max concurrent requests
+    throttling_rate_limit  = 50   # Requests per second
+
+    # Logging settings
+    logging_level      = "INFO"
+    data_trace_enabled = false  # Don't log request/response bodies
+    metrics_enabled    = true
+  }
+}
+
+# Stricter throttling for auth endpoints to prevent brute force
+resource "aws_api_gateway_method_settings" "login" {
+  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
+  stage_name  = aws_api_gateway_stage.prod.stage_name
+  method_path = "login/POST"
+
+  settings {
+    throttling_burst_limit = 20   # Lower burst for auth
+    throttling_rate_limit  = 10   # 10 requests per second max
+    logging_level          = "INFO"
+    metrics_enabled        = true
+  }
+}
+
+resource "aws_api_gateway_method_settings" "register" {
+  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
+  stage_name  = aws_api_gateway_stage.prod.stage_name
+  method_path = "register/POST"
+
+  settings {
+    throttling_burst_limit = 10   # Very low burst for registration
+    throttling_rate_limit  = 5    # 5 requests per second max
+    logging_level          = "INFO"
+    metrics_enabled        = true
   }
 }
 
@@ -438,7 +483,7 @@ resource "aws_api_gateway_integration_response" "analyze_meal_options_integratio
   response_parameters = {
     "method.response.header.Access-Control-Allow-Headers" = "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Correlation-ID'"
     "method.response.header.Access-Control-Allow-Methods" = "'GET,OPTIONS,POST,PUT'"
-    "method.response.header.Access-Control-Allow-Origin"  = "'*'"
+    "method.response.header.Access-Control-Allow-Origin"  = "'${var.cors_allowed_origin}'"
   }
 }
 
@@ -451,7 +496,7 @@ resource "aws_api_gateway_integration_response" "meals_options_integration_respo
   response_parameters = {
     "method.response.header.Access-Control-Allow-Headers" = "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Correlation-ID'"
     "method.response.header.Access-Control-Allow-Methods" = "'DELETE,GET,OPTIONS,POST,PUT'"
-    "method.response.header.Access-Control-Allow-Origin"  = "'*'"
+    "method.response.header.Access-Control-Allow-Origin"  = "'${var.cors_allowed_origin}'"
   }
 }
 
@@ -464,7 +509,7 @@ resource "aws_api_gateway_integration_response" "register_options_integration_re
   response_parameters = {
     "method.response.header.Access-Control-Allow-Headers" = "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Correlation-ID'"
     "method.response.header.Access-Control-Allow-Methods" = "'OPTIONS,POST'"
-    "method.response.header.Access-Control-Allow-Origin"  = "'*'"
+    "method.response.header.Access-Control-Allow-Origin"  = "'${var.cors_allowed_origin}'"
   }
 }
 
@@ -477,7 +522,7 @@ resource "aws_api_gateway_integration_response" "login_options_integration_respo
   response_parameters = {
     "method.response.header.Access-Control-Allow-Headers" = "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Correlation-ID'"
     "method.response.header.Access-Control-Allow-Methods" = "'OPTIONS,POST'"
-    "method.response.header.Access-Control-Allow-Origin"  = "'*'"
+    "method.response.header.Access-Control-Allow-Origin"  = "'${var.cors_allowed_origin}'"
   }
 }
 
@@ -490,7 +535,7 @@ resource "aws_api_gateway_integration_response" "chat_meals_options_integration_
   response_parameters = {
     "method.response.header.Access-Control-Allow-Headers" = "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Correlation-ID'"
     "method.response.header.Access-Control-Allow-Methods" = "'OPTIONS,POST'"
-    "method.response.header.Access-Control-Allow-Origin"  = "'*'"
+    "method.response.header.Access-Control-Allow-Origin"  = "'${var.cors_allowed_origin}'"
   }
 }
 
@@ -681,7 +726,7 @@ resource "aws_api_gateway_integration_response" "job_options_integration_respons
   response_parameters = {
     "method.response.header.Access-Control-Allow-Headers" = "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Correlation-ID'"
     "method.response.header.Access-Control-Allow-Methods" = "'GET,OPTIONS'"
-    "method.response.header.Access-Control-Allow-Origin"  = "'*'"
+    "method.response.header.Access-Control-Allow-Origin"  = "'${var.cors_allowed_origin}'"
   }
 }
 

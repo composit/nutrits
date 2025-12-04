@@ -28,14 +28,24 @@ resource "aws_iam_role_policy" "bedrock_invoke_policy" {
           "bedrock:InvokeModel",
           "bedrock:InvokeModelWithResponseStream"
         ]
-        Resource = "*"
+        Resource = [
+          "arn:aws:bedrock:${var.aws_region}::foundation-model/anthropic.*",
+          "arn:aws:bedrock:us:${data.aws_caller_identity.current.account_id}:inference-profile/us.anthropic.*"
+        ]
       },
       {
         Effect = "Allow"
         Action = [
-          "bedrock:InvokeInlineAgent",
-          "bedrock:Retrieve",
-          "bedrock:RetrieveAndGenerate",
+          "bedrock:InvokeInlineAgent"
+        ]
+        Resource = [
+          "arn:aws:bedrock:${var.aws_region}::foundation-model/anthropic.*",
+          "arn:aws:bedrock:us:${data.aws_caller_identity.current.account_id}:inference-profile/us.anthropic.*"
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = [
           "bedrock:GetFoundationModel",
           "bedrock:GetInferenceProfile",
           "bedrock:ListFoundationModels"
