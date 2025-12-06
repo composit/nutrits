@@ -97,5 +97,5 @@ variable "invite_code" {
 variable "cors_allowed_origin" {
   description = "Allowed origin for CORS (e.g., https://nutrits.com)"
   type        = string
-  default     = "https://nutrits.com"
+  default     = "https://nutrits.composition9.com"
 }
