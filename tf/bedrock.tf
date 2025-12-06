@@ -30,13 +30,18 @@ resource "aws_iam_role_policy" "bedrock_invoke_policy" {
         ]
         Resource = [
           "arn:aws:bedrock:${var.aws_region}::foundation-model/anthropic.*",
-          "arn:aws:bedrock:*::inference-profile/us.anthropic.*"
+          "arn:aws:bedrock:us:${data.aws_caller_identity.current.account_id}:inference-profile/us.anthropic.*"
         ]
       },
       {
-        Effect   = "Allow"
-        Action   = "bedrock:InvokeInlineAgent"
-        Resource = "*"
+        Effect = "Allow"
+        Action = [
+          "bedrock:InvokeInlineAgent"
+        ]
+        Resource = [
+          "arn:aws:bedrock:${var.aws_region}::foundation-model/anthropic.*",
+          "arn:aws:bedrock:us:${data.aws_caller_identity.current.account_id}:inference-profile/us.anthropic.*"
+        ]
       },
       {
         Effect = "Allow"
