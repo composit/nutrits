@@ -26,11 +26,17 @@ resource "aws_iam_role_policy" "bedrock_invoke_policy" {
         Effect = "Allow"
         Action = "bedrock:InvokeInlineAgent"
         Resource = "*"
-        Condition = {
-          StringEquals = {
-            "aws:RequestedRegion" = var.aws_region
-          }
-        }
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "bedrock:InvokeModel",
+          "bedrock:InvokeModelWithResponseStream"
+        ]
+        Resource = [
+          "arn:aws:bedrock:*::foundation-model/anthropic.*",
+          "arn:aws:bedrock:*::foundation-model/us.anthropic.*"
+        ]
       },
       {
         Effect = "Allow"
