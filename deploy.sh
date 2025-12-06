@@ -2,6 +2,7 @@
 
 # Consolidated deploy script for NutriTS
 # Uses git tags to track deployments and detect changes
+# Supports multiple environments (prod, staging)
 
 set -e
 
@@ -15,19 +16,39 @@ NC='\033[0m' # No Color
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-# Git tag names for tracking deployments
-# 3-component approach: Lambdas, Terraform, UI
-LAMBDA_TAG="deployed-lambdas"
-TERRAFORM_TAG="deployed-terraform"
-UI_TAG="deployed-ui"
+# Environment selection (default to prod for backward compatibility)
+ENVIRONMENT="${1:-prod}"
 
-# Pass paths for secrets
+if [[ "$ENVIRONMENT" != "prod" && "$ENVIRONMENT" != "staging" ]]; then
+    echo -e "${RED}Error: Invalid environment '$ENVIRONMENT'${NC}"
+    echo "Usage: $0 [prod|staging]"
+    exit 1
+fi
+
+echo -e "${BLUE}Environment: ${GREEN}$ENVIRONMENT${NC}"
+echo ""
+
+# Git tag names for tracking deployments (environment-specific)
+# 3-component approach: Lambdas, Terraform, UI
+LAMBDA_TAG="deployed-lambdas-${ENVIRONMENT}"
+TERRAFORM_TAG="deployed-terraform-${ENVIRONMENT}"
+UI_TAG="deployed-ui-${ENVIRONMENT}"
+
+# Pass paths for secrets (shared across environments)
 DB_PASS_PATH="aws/nutrits/db-password"
-JWT_SECRET_PATH="aws/nutrits/jwt-secret"
 USDA_API_KEY_PATH="api.data.gov/api-key"
+GRAFANA_LOKI_URL_PATH="grafana/nutrits/loki/url"
 GRAFANA_LOKI_USERNAME_PATH="grafana/nutrits/loki/username"
 GRAFANA_LOKI_API_KEY_PATH="grafana/nutrits/loki/api-key"
-INVITE_CODE_PATH="nutrits/invite-code"
+
+# Environment-specific secret paths
+if [ "$ENVIRONMENT" == "staging" ]; then
+    JWT_SECRET_PATH="aws/nutrits/staging/jwt-secret"
+    INVITE_CODE_PATH="nutrits/staging/invite-code"
+else
+    JWT_SECRET_PATH="aws/nutrits/jwt-secret"
+    INVITE_CODE_PATH="nutrits/invite-code"
+fi
 
 # --- Helper Functions ---
 
@@ -62,11 +83,12 @@ check_prerequisites() {
 }
 
 load_secrets() {
-    echo -e "${YELLOW}Loading secrets from pass...${NC}"
+    echo -e "${YELLOW}Loading secrets from pass for $ENVIRONMENT...${NC}"
 
     export TF_VAR_db_password=$(pass show "$DB_PASS_PATH")
     export TF_VAR_jwt_secret=$(pass show "$JWT_SECRET_PATH")
     export TF_VAR_usda_api_key=$(pass show "$USDA_API_KEY_PATH")
+    export TF_VAR_grafana_loki_url=$(pass show "$GRAFANA_LOKI_URL_PATH")
     export TF_VAR_grafana_loki_username=$(pass show "$GRAFANA_LOKI_USERNAME_PATH")
     export TF_VAR_grafana_loki_api_key=$(pass show "$GRAFANA_LOKI_API_KEY_PATH")
     export TF_VAR_invite_code=$(pass show "$INVITE_CODE_PATH")
@@ -75,6 +97,7 @@ load_secrets() {
     [ -z "$TF_VAR_db_password" ] && missing="$missing db_password"
     [ -z "$TF_VAR_jwt_secret" ] && missing="$missing jwt_secret"
     [ -z "$TF_VAR_usda_api_key" ] && missing="$missing usda_api_key"
+    [ -z "$TF_VAR_grafana_loki_url" ] && missing="$missing grafana_loki_url"
     [ -z "$TF_VAR_grafana_loki_username" ] && missing="$missing grafana_loki_username"
     [ -z "$TF_VAR_grafana_loki_api_key" ] && missing="$missing grafana_loki_api_key"
     [ -z "$TF_VAR_invite_code" ] && missing="$missing invite_code"
@@ -161,7 +184,7 @@ build_lambda_functions() {
 
 # Full deployment: rebuild all Lambdas + Terraform apply
 deploy_lambdas_and_terraform() {
-    print_header "Deploying Lambdas + Terraform"
+    print_header "Deploying Lambdas + Terraform - $ENVIRONMENT"
 
     load_secrets
     build_lambda_functions
@@ -171,18 +194,22 @@ deploy_lambdas_and_terraform() {
     echo -e "${YELLOW}Initializing Terraform...${NC}"
     aws-vault exec admin -- terraform init
 
-    echo -e "${YELLOW}Planning deployment...${NC}"
-    aws-vault exec admin -- terraform plan
+    echo -e "${YELLOW}Selecting/creating workspace: $ENVIRONMENT${NC}"
+    aws-vault exec admin -- terraform workspace select "$ENVIRONMENT" 2>/dev/null || \
+        aws-vault exec admin -- terraform workspace new "$ENVIRONMENT"
+
+    echo -e "${YELLOW}Planning deployment with ${ENVIRONMENT}.tfvars...${NC}"
+    aws-vault exec admin -- terraform plan -var-file="${ENVIRONMENT}.tfvars"
 
     echo ""
     read -p "Do you want to apply these changes? (yes/no): " confirm
 
     if [ "$confirm" == "yes" ]; then
-        aws-vault exec admin -- terraform apply -auto-approve
+        aws-vault exec admin -- terraform apply -var-file="${ENVIRONMENT}.tfvars" -auto-approve
         cd "$SCRIPT_DIR"
         update_tag "$LAMBDA_TAG"
         update_tag "$TERRAFORM_TAG"
-        echo -e "${GREEN}Lambdas + Terraform deployment completed${NC}"
+        echo -e "${GREEN}Lambdas + Terraform deployment completed for $ENVIRONMENT${NC}"
         return 0
     else
         echo -e "${YELLOW}Deployment cancelled${NC}"
@@ -194,7 +221,7 @@ deploy_lambdas_and_terraform() {
 # Fast deployment: skip Lambda builds, only Terraform apply
 # Use when only .tf files changed (IAM, API Gateway config, etc.)
 deploy_terraform_only() {
-    print_header "Deploying Terraform Only (No Lambda Rebuild)"
+    print_header "Deploying Terraform Only (No Lambda Rebuild) - $ENVIRONMENT"
 
     echo -e "${GREEN}Skipping Lambda builds - only Terraform files changed${NC}"
     echo ""
@@ -206,17 +233,21 @@ deploy_terraform_only() {
     echo -e "${YELLOW}Initializing Terraform...${NC}"
     aws-vault exec admin -- terraform init
 
-    echo -e "${YELLOW}Planning deployment...${NC}"
-    aws-vault exec admin -- terraform plan
+    echo -e "${YELLOW}Selecting/creating workspace: $ENVIRONMENT${NC}"
+    aws-vault exec admin -- terraform workspace select "$ENVIRONMENT" 2>/dev/null || \
+        aws-vault exec admin -- terraform workspace new "$ENVIRONMENT"
+
+    echo -e "${YELLOW}Planning deployment with ${ENVIRONMENT}.tfvars...${NC}"
+    aws-vault exec admin -- terraform plan -var-file="${ENVIRONMENT}.tfvars"
 
     echo ""
     read -p "Do you want to apply these changes? (yes/no): " confirm
 
     if [ "$confirm" == "yes" ]; then
-        aws-vault exec admin -- terraform apply -auto-approve
+        aws-vault exec admin -- terraform apply -var-file="${ENVIRONMENT}.tfvars" -auto-approve
         cd "$SCRIPT_DIR"
         update_tag "$TERRAFORM_TAG"
-        echo -e "${GREEN}Terraform deployment completed (Lambdas unchanged)${NC}"
+        echo -e "${GREEN}Terraform deployment completed for $ENVIRONMENT (Lambdas unchanged)${NC}"
         return 0
     else
         echo -e "${YELLOW}Deployment cancelled${NC}"
@@ -228,18 +259,21 @@ deploy_terraform_only() {
 # --- UI Deployment ---
 
 deploy_ui() {
-    print_header "Deploying UI"
+    print_header "Deploying UI - $ENVIRONMENT"
 
     cd "$SCRIPT_DIR/tf"
 
-    if [ ! -f "terraform.tfstate" ]; then
-        echo -e "${RED}Error: Terraform state not found. Deploy infrastructure first.${NC}"
+    # Initialize and select the correct workspace
+    echo -e "${YELLOW}Initializing Terraform and selecting workspace...${NC}"
+    aws-vault exec admin -- terraform init -input=false > /dev/null
+    aws-vault exec admin -- terraform workspace select "$ENVIRONMENT" 2>/dev/null || {
+        echo -e "${RED}Error: Workspace '$ENVIRONMENT' not found. Deploy infrastructure first.${NC}"
         exit 1
-    fi
+    }
 
-    S3_BUCKET=$(terraform output -raw s3_bucket_name 2>/dev/null || echo "")
-    CLOUDFRONT_ID=$(terraform output -raw cloudfront_distribution_id 2>/dev/null || echo "")
-    API_URL=$(terraform output -raw api_gateway_url 2>/dev/null || echo "")
+    S3_BUCKET=$(aws-vault exec admin -- terraform output -raw s3_bucket_name 2>/dev/null || echo "")
+    CLOUDFRONT_ID=$(aws-vault exec admin -- terraform output -raw cloudfront_distribution_id 2>/dev/null || echo "")
+    API_URL=$(aws-vault exec admin -- terraform output -raw api_gateway_url 2>/dev/null || echo "")
 
     if [ -z "$S3_BUCKET" ] || [ -z "$CLOUDFRONT_ID" ] || [ -z "$API_URL" ]; then
         echo -e "${RED}Error: Could not get deployment info from Terraform outputs${NC}"
@@ -280,7 +314,7 @@ deploy_ui() {
     cd "$SCRIPT_DIR"
     update_tag "$UI_TAG"
 
-    WEBSITE_URL=$(cd tf && terraform output -raw website_url 2>/dev/null || echo "https://$CLOUDFRONT_ID.cloudfront.net")
+    WEBSITE_URL=$(cd tf && aws-vault exec admin -- terraform output -raw website_url 2>/dev/null || echo "https://$CLOUDFRONT_ID.cloudfront.net")
 
     echo ""
     echo -e "${GREEN}UI deployment completed${NC}"
@@ -291,7 +325,7 @@ deploy_ui() {
 
 # --- Main ---
 
-print_header "NutriTS Deployment"
+print_header "NutriTS Deployment - $ENVIRONMENT"
 
 check_prerequisites
 

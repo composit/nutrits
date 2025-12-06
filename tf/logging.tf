@@ -2,7 +2,7 @@
 
 # Standalone managed policy that can be attached to users
 resource "aws_iam_policy" "cloudwatch_logs_reader_policy" {
-  name        = "${var.project_name}-cloudwatch-logs-reader-policy"
+  name        = "${var.project_name}-${var.environment}-cloudwatch-logs-reader-policy"
   description = "Policy to allow reading CloudWatch logs and metrics"
 
   policy = jsonencode({
@@ -50,7 +50,7 @@ resource "aws_iam_policy" "cloudwatch_logs_reader_policy" {
 
 # Create a user for Grafana to read CloudWatch logs
 resource "aws_iam_user" "grafana_cloudwatch_reader" {
-  name = "${var.project_name}-grafana-logs-reader"
+  name = "${var.project_name}-${var.environment}-grafana-logs-reader"
   path = "/"
 
   tags = {
@@ -85,7 +85,7 @@ output "grafana_secret_access_key" {
 
 # Create a user for CLI access to CloudWatch logs
 resource "aws_iam_user" "cloudwatch_cli_reader" {
-  name = "${var.project_name}-cloudwatch-cli-reader"
+  name = "${var.project_name}-${var.environment}-cloudwatch-cli-reader"
   path = "/"
 
   tags = {

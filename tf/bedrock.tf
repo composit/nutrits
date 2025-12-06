@@ -1,5 +1,5 @@
 resource "aws_iam_role" "bedrock_lambda_role" {
-  name = "${var.project_name}-bedrock-lambda-role"
+  name = "${var.project_name}-${var.environment}-bedrock-lambda-role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -16,7 +16,7 @@ resource "aws_iam_role" "bedrock_lambda_role" {
 }
 
 resource "aws_iam_role_policy" "bedrock_invoke_policy" {
-  name = "${var.project_name}-bedrock-invoke-policy"
+  name = "${var.project_name}-${var.environment}-bedrock-invoke-policy"
   role = aws_iam_role.bedrock_lambda_role.id
 
   policy = jsonencode({
@@ -62,7 +62,7 @@ resource "aws_iam_role_policy_attachment" "lambda_vpc_execution" {
 }
 
 resource "aws_iam_role" "api_gateway_cloudwatch_role" {
-  name = "${var.project_name}-api-gateway-cloudwatch-role"
+  name = "${var.project_name}-${var.environment}-api-gateway-cloudwatch-role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"

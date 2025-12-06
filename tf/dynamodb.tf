@@ -1,6 +1,6 @@
 # DynamoDB table for async job tracking
 resource "aws_dynamodb_table" "jobs" {
-  name         = "${var.project_name}-jobs"
+  name         = "${var.project_name}-${var.environment}-jobs"
   billing_mode = "PAY_PER_REQUEST" # On-demand pricing
   hash_key     = "job_id"
 
@@ -28,7 +28,7 @@ resource "aws_dynamodb_table" "jobs" {
   }
 
   tags = {
-    Name        = "${var.project_name}-jobs"
+    Name        = "${var.project_name}-${var.environment}-jobs"
     Environment = var.environment
     Project     = var.project_name
   }
@@ -36,7 +36,7 @@ resource "aws_dynamodb_table" "jobs" {
 
 # IAM policy for Lambda to access DynamoDB
 resource "aws_iam_role_policy" "lambda_dynamodb_policy" {
-  name = "${var.project_name}-lambda-dynamodb-policy"
+  name = "${var.project_name}-${var.environment}-lambda-dynamodb-policy"
   role = aws_iam_role.bedrock_lambda_role.id
 
   policy = jsonencode({

@@ -3,7 +3,7 @@
     <div class="form-card">
       <h2 class="form-title">📝 Analyze Your Meal</h2>
       <p class="form-subtitle">
-        Describe what you ate and get detailed nutritional information powered by AI
+        Describe what you ate and get detailed nutritional information
       </p>
       
       <form @submit.prevent="analyzeMeal" class="meal-form">

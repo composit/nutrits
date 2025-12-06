@@ -1,6 +1,6 @@
 resource "aws_lambda_function" "bedrock_processor" {
   filename         = "${path.module}/lambda_function.zip"
-  function_name    = "${var.project_name}-bedrock-processor"
+  function_name    = "${var.project_name}-${var.environment}-bedrock-processor"
   role            = aws_iam_role.bedrock_lambda_role.arn
   handler         = "bootstrap"
   runtime         = "provided.al2023"
@@ -29,6 +29,7 @@ resource "aws_lambda_function" "bedrock_processor" {
       JOBS_TABLE_NAME     = aws_dynamodb_table.jobs.name
       INVITE_CODE         = var.invite_code
       CORS_ALLOWED_ORIGIN = var.cors_allowed_origin
+      DB_SCHEMA           = var.db_schema
     }
   }
 
@@ -41,7 +42,7 @@ resource "aws_lambda_function" "bedrock_processor" {
 # USDA MCP Lambda Function (no VPC - only calls external API)
 resource "aws_lambda_function" "usda_mcp" {
   filename         = "${path.module}/usda_mcp_function.zip"
-  function_name    = "${var.project_name}-usda-nutrition-mcp"
+  function_name    = "${var.project_name}-${var.environment}-usda-nutrition-mcp"
   role            = aws_iam_role.usda_mcp_lambda_role.arn
   handler         = "bootstrap"
   runtime         = "provided.al2023"
@@ -62,7 +63,7 @@ resource "aws_lambda_function" "usda_mcp" {
 
 # IAM Role for USDA MCP Lambda
 resource "aws_iam_role" "usda_mcp_lambda_role" {
-  name = "${var.project_name}-usda-mcp-lambda-role"
+  name = "${var.project_name}-${var.environment}-usda-mcp-lambda-role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -93,7 +94,7 @@ resource "aws_lambda_permission" "allow_bedrock" {
 }
 
 resource "aws_iam_role_policy" "lambda_rds_policy" {
-  name = "${var.project_name}-lambda-rds-policy"
+  name = "${var.project_name}-${var.environment}-lambda-rds-policy"
   role = aws_iam_role.bedrock_lambda_role.id
 
   policy = jsonencode({

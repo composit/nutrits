@@ -1,7 +1,7 @@
 # Lambda function to forward CloudWatch Logs to Grafana Loki
 resource "aws_lambda_function" "loki_forwarder" {
   filename         = "${path.module}/loki_forwarder.zip"
-  function_name    = "${var.project_name}-loki-forwarder"
+  function_name    = "${var.project_name}-${var.environment}-loki-forwarder"
   role             = aws_iam_role.loki_forwarder_role.arn
   handler          = "loki_forwarder.handler"
   runtime          = "python3.12"
@@ -20,7 +20,7 @@ resource "aws_lambda_function" "loki_forwarder" {
 
 # IAM role for Loki forwarder Lambda
 resource "aws_iam_role" "loki_forwarder_role" {
-  name = "${var.project_name}-loki-forwarder-role"
+  name = "${var.project_name}-${var.environment}-loki-forwarder-role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -62,7 +62,7 @@ resource "aws_lambda_permission" "allow_cloudwatch_logs_api_gateway" {
 
 # CloudWatch Logs subscription filter for Lambda logs
 resource "aws_cloudwatch_log_subscription_filter" "lambda_to_loki" {
-  name            = "${var.project_name}-lambda-to-loki"
+  name            = "${var.project_name}-${var.environment}-lambda-to-loki"
   log_group_name  = "/aws/lambda/${aws_lambda_function.bedrock_processor.function_name}"
   filter_pattern  = ""
   destination_arn = aws_lambda_function.loki_forwarder.arn
@@ -72,7 +72,7 @@ resource "aws_cloudwatch_log_subscription_filter" "lambda_to_loki" {
 
 # CloudWatch Logs subscription filter for API Gateway logs
 resource "aws_cloudwatch_log_subscription_filter" "api_gateway_to_loki" {
-  name            = "${var.project_name}-api-gateway-to-loki"
+  name            = "${var.project_name}-${var.environment}-api-gateway-to-loki"
   log_group_name  = aws_cloudwatch_log_group.api_gateway_logs.name
   filter_pattern  = ""
   destination_arn = aws_lambda_function.loki_forwarder.arn
@@ -91,7 +91,7 @@ resource "aws_lambda_permission" "allow_cloudwatch_logs_usda_mcp" {
 
 # CloudWatch Logs subscription filter for USDA MCP logs
 resource "aws_cloudwatch_log_subscription_filter" "usda_mcp_to_loki" {
-  name            = "${var.project_name}-usda-mcp-to-loki"
+  name            = "${var.project_name}-${var.environment}-usda-mcp-to-loki"
   log_group_name  = "/aws/lambda/${aws_lambda_function.usda_mcp.function_name}"
   filter_pattern  = ""
   destination_arn = aws_lambda_function.loki_forwarder.arn

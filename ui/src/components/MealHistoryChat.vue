@@ -1,7 +1,7 @@
 <template>
   <div class="meal-history-chat">
     <div class="chat-header">
-      <h2 class="chat-title">🤖 Ask AI About Your Meals</h2>
+      <h2 class="chat-title">🤖 Ask About Your Meals</h2>
       <p class="chat-subtitle">Get insights and analysis about your eating patterns</p>
     </div>
     
@@ -22,7 +22,7 @@
           :class="{ 'loading': isLoading }"
         >
           <span v-if="isLoading" class="loading-spinner"></span>
-          {{ isLoading ? 'Analyzing...' : '🔍 Ask AI' }}
+          {{ isLoading ? 'Analyzing...' : '🔍 Ask' }}
         </button>
       </div>
       
@@ -32,7 +32,7 @@
       
       <div v-if="response" class="response-section">
         <div class="response-header">
-          <h3>AI Analysis</h3>
+          <h3>Analysis</h3>
           <button @click="clearResponse" class="clear-button">✕</button>
         </div>
         <div class="response-content">

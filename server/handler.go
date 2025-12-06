@@ -109,14 +109,23 @@ func (app *App) initDB(ctx context.Context, logger *slog.Logger) error {
 		sslMode = "disable"
 	}
 
-	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s",
+	// Build DSN with optional schema support for multi-environment isolation
+	schema := os.Getenv("DB_SCHEMA")
+	if schema == "" {
+		schema = "public"
+	}
+
+	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s search_path=%s",
 		os.Getenv("DB_HOST"),
 		os.Getenv("DB_PORT"),
 		os.Getenv("DB_USER"),
 		password,
 		os.Getenv("DB_NAME"),
 		sslMode,
+		schema,
 	)
+
+	logger.Info("Using database schema", "schema", schema)
 
 	database, err := sql.Open("postgres", dsn)
 	if err != nil {

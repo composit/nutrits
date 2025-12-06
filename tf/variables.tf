@@ -16,6 +16,18 @@ variable "environment" {
   default     = "prod"
 }
 
+variable "domain_name" {
+  description = "Primary domain for the environment (e.g., nutrits.composition9.com)"
+  type        = string
+  default     = "nutrits.composition9.com"
+}
+
+variable "db_schema" {
+  description = "PostgreSQL schema for data isolation between environments"
+  type        = string
+  default     = "public"
+}
+
 variable "vpc_cidr" {
   description = "CIDR block for VPC"
   type        = string

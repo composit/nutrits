@@ -1,6 +1,6 @@
 # Security group for database bastion
 resource "aws_security_group" "bastion_sg" {
-  name        = "${var.project_name}-bastion-sg"
+  name        = "${var.project_name}-${var.environment}-bastion-sg"
   description = "Security group for database bastion host"
   vpc_id      = aws_vpc.main.id
 
@@ -22,7 +22,7 @@ resource "aws_security_group" "bastion_sg" {
   }
 
   tags = {
-    Name = "${var.project_name}-bastion-sg"
+    Name = "${var.project_name}-${var.environment}-bastion-sg"
   }
 }
 
@@ -39,7 +39,7 @@ resource "aws_security_group_rule" "aurora_from_bastion" {
 
 # IAM role for bastion instance
 resource "aws_iam_role" "bastion_role" {
-  name = "${var.project_name}-bastion-role"
+  name = "${var.project_name}-${var.environment}-bastion-role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -55,7 +55,7 @@ resource "aws_iam_role" "bastion_role" {
   })
 
   tags = {
-    Name = "${var.project_name}-bastion-role"
+    Name = "${var.project_name}-${var.environment}-bastion-role"
   }
 }
 
@@ -67,7 +67,7 @@ resource "aws_iam_role_policy_attachment" "bastion_ssm" {
 
 # Instance profile for bastion
 resource "aws_iam_instance_profile" "bastion_profile" {
-  name = "${var.project_name}-bastion-profile"
+  name = "${var.project_name}-${var.environment}-bastion-profile"
   role = aws_iam_role.bastion_role.name
 }
 
@@ -113,7 +113,7 @@ resource "aws_instance" "bastion" {
   EOF
 
   tags = {
-    Name = "${var.project_name}-bastion"
+    Name = "${var.project_name}-${var.environment}-bastion"
   }
 
   lifecycle {

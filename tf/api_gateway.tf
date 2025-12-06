@@ -1,5 +1,5 @@
 resource "aws_api_gateway_rest_api" "nutrits_api" {
-  name        = "${var.project_name}-api"
+  name        = "${var.project_name}-${var.environment}-api"
   description = "Nutrits meal analysis API"
   
   endpoint_configuration {
@@ -242,7 +242,7 @@ resource "aws_api_gateway_deployment" "nutrits_deployment" {
 resource "aws_api_gateway_stage" "prod" {
   deployment_id = aws_api_gateway_deployment.nutrits_deployment.id
   rest_api_id   = aws_api_gateway_rest_api.nutrits_api.id
-  stage_name    = "prod"
+  stage_name    = var.environment
 
   xray_tracing_enabled = true
 
@@ -315,7 +315,7 @@ resource "aws_api_gateway_account" "main" {
 }
 
 resource "aws_cloudwatch_log_group" "api_gateway_logs" {
-  name              = "/aws/apigateway/${var.project_name}-api"
+  name              = "/aws/apigateway/${var.project_name}-${var.environment}-api"
   retention_in_days = 14
 }
 

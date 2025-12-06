@@ -1,6 +1,6 @@
 # ACM Certificate for CloudFront (must be in us-east-1)
 resource "aws_acm_certificate" "frontend" {
-  domain_name       = "nutrits.composition9.com"
+  domain_name       = var.domain_name
   validation_method = "DNS"
 
   lifecycle {
@@ -69,7 +69,7 @@ resource "aws_s3_bucket_website_configuration" "frontend" {
 
 # CloudFront Origin Access Control
 resource "aws_cloudfront_origin_access_control" "frontend" {
-  name                              = "${var.project_name}-frontend-oac"
+  name                              = "${var.project_name}-${var.environment}-frontend-oac"
   description                       = "OAC for ${var.project_name} frontend"
   origin_access_control_origin_type = "s3"
   signing_behavior                  = "always"
@@ -87,7 +87,7 @@ resource "aws_cloudfront_distribution" "frontend" {
   enabled             = true
   is_ipv6_enabled     = true
   default_root_object = "index.html"
-  aliases             = ["nutrits.composition9.com"]
+  aliases             = [var.domain_name]
 
   # Cache behaviors
   default_cache_behavior {
@@ -195,7 +195,7 @@ resource "aws_s3_bucket_policy" "frontend" {
 
 # IAM user for GitHub Actions deployment
 resource "aws_iam_user" "frontend_deploy" {
-  name = "${var.project_name}-frontend-deploy"
+  name = "${var.project_name}-${var.environment}-frontend-deploy"
   path = "/"
 
   tags = {
@@ -207,7 +207,7 @@ resource "aws_iam_user" "frontend_deploy" {
 
 # IAM policy for frontend deployment
 resource "aws_iam_policy" "frontend_deploy" {
-  name        = "${var.project_name}-frontend-deploy-policy"
+  name        = "${var.project_name}-${var.environment}-frontend-deploy-policy"
   description = "Policy for deploying frontend to S3 and invalidating CloudFront"
 
   policy = jsonencode({

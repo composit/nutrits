@@ -12,7 +12,7 @@
           <div class="header-content">
             <div>
               <h1 class="logo">🥗 Nutrits</h1>
-              <p class="subtitle">AI-Powered Nutrition Analysis</p>
+              <p class="subtitle">Nutrition Analysis</p>
             </div>
             <div class="user-info">
               <span class="welcome-text">
