@@ -16,7 +16,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
 # Git tag names for tracking deployments
-INFRA_TAG="deployed-infra"
+# 3-component approach: Lambdas, Terraform, UI
+LAMBDA_TAG="deployed-lambdas"
+TERRAFORM_TAG="deployed-terraform"
 UI_TAG="deployed-ui"
 
 # Pass paths for secrets
@@ -157,8 +159,9 @@ build_lambda_functions() {
     echo -e "${GREEN}USDA MCP Lambda built${NC}"
 }
 
-deploy_infrastructure() {
-    print_header "Deploying Infrastructure"
+# Full deployment: rebuild all Lambdas + Terraform apply
+deploy_lambdas_and_terraform() {
+    print_header "Deploying Lambdas + Terraform"
 
     load_secrets
     build_lambda_functions
@@ -177,11 +180,46 @@ deploy_infrastructure() {
     if [ "$confirm" == "yes" ]; then
         aws-vault exec admin -- terraform apply -auto-approve
         cd "$SCRIPT_DIR"
-        update_tag "$INFRA_TAG"
-        echo -e "${GREEN}Infrastructure deployment completed${NC}"
+        update_tag "$LAMBDA_TAG"
+        update_tag "$TERRAFORM_TAG"
+        echo -e "${GREEN}Lambdas + Terraform deployment completed${NC}"
         return 0
     else
-        echo -e "${YELLOW}Infrastructure deployment cancelled${NC}"
+        echo -e "${YELLOW}Deployment cancelled${NC}"
+        cd "$SCRIPT_DIR"
+        return 1
+    fi
+}
+
+# Fast deployment: skip Lambda builds, only Terraform apply
+# Use when only .tf files changed (IAM, API Gateway config, etc.)
+deploy_terraform_only() {
+    print_header "Deploying Terraform Only (No Lambda Rebuild)"
+
+    echo -e "${GREEN}Skipping Lambda builds - only Terraform files changed${NC}"
+    echo ""
+
+    load_secrets
+
+    cd "$SCRIPT_DIR/tf"
+
+    echo -e "${YELLOW}Initializing Terraform...${NC}"
+    aws-vault exec admin -- terraform init
+
+    echo -e "${YELLOW}Planning deployment...${NC}"
+    aws-vault exec admin -- terraform plan
+
+    echo ""
+    read -p "Do you want to apply these changes? (yes/no): " confirm
+
+    if [ "$confirm" == "yes" ]; then
+        aws-vault exec admin -- terraform apply -auto-approve
+        cd "$SCRIPT_DIR"
+        update_tag "$TERRAFORM_TAG"
+        echo -e "${GREEN}Terraform deployment completed (Lambdas unchanged)${NC}"
+        return 0
+    else
+        echo -e "${YELLOW}Deployment cancelled${NC}"
         cd "$SCRIPT_DIR"
         return 1
     fi
@@ -257,16 +295,25 @@ print_header "NutriTS Deployment"
 
 check_prerequisites
 
-# Paths to check for changes
-INFRA_PATHS=("server/" "tf/")
+# Paths to check for changes (3-component approach)
+# Lambda code: server/ and loki_forwarder.go
+LAMBDA_PATHS=("server/" "tf/loki_forwarder.go")
+# Terraform: all .tf files
+TERRAFORM_PATHS=("tf/*.tf")
+# UI: frontend code
 UI_PATHS=("ui/")
 
 # Detect what has changed
-infra_changed=false
+lambdas_changed=false
+terraform_changed=false
 ui_changed=false
 
-if has_changes "$INFRA_TAG" "${INFRA_PATHS[@]}"; then
-    infra_changed=true
+if has_changes "$LAMBDA_TAG" "${LAMBDA_PATHS[@]}"; then
+    lambdas_changed=true
+fi
+
+if has_changes "$TERRAFORM_TAG" "${TERRAFORM_PATHS[@]}"; then
+    terraform_changed=true
 fi
 
 if has_changes "$UI_TAG" "${UI_PATHS[@]}"; then
@@ -277,11 +324,20 @@ fi
 echo -e "${BLUE}Deployment Status:${NC}"
 echo ""
 
-if $infra_changed; then
-    echo -e "  Infrastructure: ${YELLOW}Changes detected${NC}"
-    show_changes "$INFRA_TAG" "${INFRA_PATHS[@]}"
+if $lambdas_changed; then
+    echo -e "  Lambdas: ${YELLOW}Changes detected${NC}"
+    show_changes "$LAMBDA_TAG" "${LAMBDA_PATHS[@]}"
 else
-    echo -e "  Infrastructure: ${GREEN}No changes${NC}"
+    echo -e "  Lambdas: ${GREEN}No changes${NC}"
+fi
+
+echo ""
+
+if $terraform_changed; then
+    echo -e "  Terraform: ${YELLOW}Changes detected${NC}"
+    show_changes "$TERRAFORM_TAG" "${TERRAFORM_PATHS[@]}"
+else
+    echo -e "  Terraform: ${GREEN}No changes${NC}"
 fi
 
 echo ""
@@ -296,69 +352,143 @@ fi
 echo ""
 
 # If nothing changed, offer to deploy anyway
-if ! $infra_changed && ! $ui_changed; then
+if ! $lambdas_changed && ! $terraform_changed && ! $ui_changed; then
     echo -e "${GREEN}No changes detected since last deployment.${NC}"
     echo ""
     echo "Options:"
-    echo "  1) Deploy infrastructure anyway"
-    echo "  2) Deploy UI anyway"
-    echo "  3) Deploy both anyway"
-    echo "  4) Exit"
+    echo "  1) Deploy Lambdas + Terraform"
+    echo "  2) Deploy Terraform only (no Lambda rebuild)"
+    echo "  3) Deploy UI only"
+    echo "  4) Deploy everything"
+    echo "  5) Exit"
     echo ""
-    read -p "Select option [1-4]: " choice
+    read -p "Select option [1-5]: " choice
 
     case $choice in
-        1) deploy_infrastructure ;;
-        2) deploy_ui ;;
-        3) deploy_infrastructure && deploy_ui ;;
-        4) echo "Exiting."; exit 0 ;;
+        1) deploy_lambdas_and_terraform ;;
+        2) deploy_terraform_only ;;
+        3) deploy_ui ;;
+        4) deploy_lambdas_and_terraform && deploy_ui ;;
+        5) echo "Exiting."; exit 0 ;;
         *) echo "Invalid option. Exiting."; exit 1 ;;
     esac
     exit 0
 fi
 
-# Prompt for what to deploy
+# Smart deployment based on what changed
 echo "What would you like to deploy?"
 echo ""
 
-if $infra_changed && $ui_changed; then
-    echo "  1) Infrastructure only"
+# Determine deployment options based on what changed
+if $lambdas_changed && $terraform_changed && $ui_changed; then
+    # All three components changed
+    echo "  1) Lambdas + Terraform only"
     echo "  2) UI only"
-    echo "  3) Both (infrastructure first, then UI)"
+    echo "  3) Everything (Lambdas + Terraform, then UI)"
     echo "  4) Exit"
     echo ""
     read -p "Select option [1-4]: " choice
 
     case $choice in
-        1) deploy_infrastructure ;;
+        1) deploy_lambdas_and_terraform ;;
         2) deploy_ui ;;
-        3) deploy_infrastructure && deploy_ui ;;
+        3) deploy_lambdas_and_terraform && deploy_ui ;;
         4) echo "Exiting."; exit 0 ;;
         *) echo "Invalid option. Exiting."; exit 1 ;;
     esac
-elif $infra_changed; then
-    echo "  1) Deploy infrastructure"
-    echo "  2) Deploy infrastructure and UI"
+elif $lambdas_changed && $terraform_changed; then
+    # Lambdas and Terraform changed (but not UI)
+    echo "  1) Deploy Lambdas + Terraform"
+    echo "  2) Also deploy UI"
     echo "  3) Exit"
     echo ""
     read -p "Select option [1-3]: " choice
 
     case $choice in
-        1) deploy_infrastructure ;;
-        2) deploy_infrastructure && deploy_ui ;;
+        1) deploy_lambdas_and_terraform ;;
+        2) deploy_lambdas_and_terraform && deploy_ui ;;
         3) echo "Exiting."; exit 0 ;;
         *) echo "Invalid option. Exiting."; exit 1 ;;
     esac
+elif $lambdas_changed && $ui_changed; then
+    # Lambdas and UI changed (but not Terraform-only)
+    echo "  1) Deploy Lambdas + Terraform"
+    echo "  2) Deploy UI only"
+    echo "  3) Deploy both"
+    echo "  4) Exit"
+    echo ""
+    read -p "Select option [1-4]: " choice
+
+    case $choice in
+        1) deploy_lambdas_and_terraform ;;
+        2) deploy_ui ;;
+        3) deploy_lambdas_and_terraform && deploy_ui ;;
+        4) echo "Exiting."; exit 0 ;;
+        *) echo "Invalid option. Exiting."; exit 1 ;;
+    esac
+elif $terraform_changed && $ui_changed; then
+    # Terraform and UI changed (but not Lambda code)
+    echo -e "${GREEN}Smart detection: Only Terraform files changed, skipping Lambda rebuild${NC}"
+    echo ""
+    echo "  1) Deploy Terraform only (fast)"
+    echo "  2) Deploy UI only"
+    echo "  3) Deploy both (Terraform, then UI)"
+    echo "  4) Force full Lambda rebuild + Terraform"
+    echo "  5) Exit"
+    echo ""
+    read -p "Select option [1-5]: " choice
+
+    case $choice in
+        1) deploy_terraform_only ;;
+        2) deploy_ui ;;
+        3) deploy_terraform_only && deploy_ui ;;
+        4) deploy_lambdas_and_terraform && deploy_ui ;;
+        5) echo "Exiting."; exit 0 ;;
+        *) echo "Invalid option. Exiting."; exit 1 ;;
+    esac
+elif $lambdas_changed; then
+    # Only Lambda code changed
+    echo "  1) Deploy Lambdas + Terraform"
+    echo "  2) Also deploy UI"
+    echo "  3) Exit"
+    echo ""
+    read -p "Select option [1-3]: " choice
+
+    case $choice in
+        1) deploy_lambdas_and_terraform ;;
+        2) deploy_lambdas_and_terraform && deploy_ui ;;
+        3) echo "Exiting."; exit 0 ;;
+        *) echo "Invalid option. Exiting."; exit 1 ;;
+    esac
+elif $terraform_changed; then
+    # Only Terraform files changed (no Lambda code changes)
+    echo -e "${GREEN}Smart detection: Only Terraform files changed, skipping Lambda rebuild${NC}"
+    echo ""
+    echo "  1) Deploy Terraform only (fast)"
+    echo "  2) Force full Lambda rebuild + Terraform"
+    echo "  3) Also deploy UI"
+    echo "  4) Exit"
+    echo ""
+    read -p "Select option [1-4]: " choice
+
+    case $choice in
+        1) deploy_terraform_only ;;
+        2) deploy_lambdas_and_terraform ;;
+        3) deploy_terraform_only && deploy_ui ;;
+        4) echo "Exiting."; exit 0 ;;
+        *) echo "Invalid option. Exiting."; exit 1 ;;
+    esac
 elif $ui_changed; then
+    # Only UI changed
     echo "  1) Deploy UI"
-    echo "  2) Deploy infrastructure and UI"
+    echo "  2) Also deploy Lambdas + Terraform"
     echo "  3) Exit"
     echo ""
     read -p "Select option [1-3]: " choice
 
     case $choice in
         1) deploy_ui ;;
-        2) deploy_infrastructure && deploy_ui ;;
+        2) deploy_lambdas_and_terraform && deploy_ui ;;
         3) echo "Exiting."; exit 0 ;;
         *) echo "Invalid option. Exiting."; exit 1 ;;
     esac
