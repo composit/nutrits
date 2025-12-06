@@ -34,8 +34,6 @@ resource "aws_iam_role_policy" "bedrock_invoke_policy" {
         Effect = "Allow"
         Action = [
           "bedrock:InvokeInlineAgent",
-          "bedrock:Retrieve",
-          "bedrock:RetrieveAndGenerate",
           "bedrock:GetFoundationModel",
           "bedrock:GetInferenceProfile",
           "bedrock:ListFoundationModels"
