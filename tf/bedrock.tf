@@ -24,39 +24,17 @@ resource "aws_iam_role_policy" "bedrock_invoke_policy" {
     Statement = [
       {
         Effect = "Allow"
-        Action = [
-          "bedrock:InvokeModel",
-          "bedrock:InvokeModelWithResponseStream"
-        ]
-        Resource = [
-          "arn:aws:bedrock:${var.aws_region}::foundation-model/anthropic.*",
-          "arn:aws:bedrock:us:${data.aws_caller_identity.current.account_id}:inference-profile/us.anthropic.*"
-        ]
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          "bedrock:InvokeInlineAgent"
-        ]
-        Resource = [
-          "arn:aws:bedrock:${var.aws_region}::foundation-model/anthropic.*",
-          "arn:aws:bedrock:us:${data.aws_caller_identity.current.account_id}:inference-profile/us.anthropic.*"
-        ]
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          "bedrock:GetFoundationModel",
-          "bedrock:GetInferenceProfile",
-          "bedrock:ListFoundationModels"
-        ]
+        Action = "bedrock:InvokeInlineAgent"
         Resource = "*"
+        Condition = {
+          StringEquals = {
+            "aws:RequestedRegion" = var.aws_region
+          }
+        }
       },
       {
         Effect = "Allow"
-        Action = [
-          "lambda:InvokeFunction"
-        ]
+        Action = "lambda:InvokeFunction"
         Resource = aws_lambda_function.usda_mcp.arn
       }
     ]
