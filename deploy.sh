@@ -43,11 +43,11 @@ GRAFANA_LOKI_API_KEY_PATH="grafana/nutrits/loki/api-key"
 
 # Environment-specific secret paths
 if [ "$ENVIRONMENT" == "staging" ]; then
-    JWT_SECRET_PATH="aws/nutrits/staging/jwt-secret"
+    JWT_SECRET_PATH="nutrits/staging/jwt-secret"
     INVITE_CODE_PATH="nutrits/staging/invite-code"
 else
-    JWT_SECRET_PATH="aws/nutrits/jwt-secret"
-    INVITE_CODE_PATH="nutrits/invite-code"
+    JWT_SECRET_PATH="nutrits/prod/jwt-secret"
+    INVITE_CODE_PATH="nutrits/prod/invite-code"
 fi
 
 # --- Helper Functions ---
@@ -265,18 +265,36 @@ deploy_ui() {
 
     # Initialize and select the correct workspace
     echo -e "${YELLOW}Initializing Terraform and selecting workspace...${NC}"
-    aws-vault exec admin -- terraform init -input=false > /dev/null
-    aws-vault exec admin -- terraform workspace select "$ENVIRONMENT" 2>/dev/null || {
+    if ! aws-vault exec admin -- terraform init -input=false > /dev/null 2>&1; then
+        echo -e "${RED}Error: Terraform init failed${NC}"
+        aws-vault exec admin -- terraform init -input=false
+        exit 1
+    fi
+
+    if ! aws-vault exec admin -- terraform workspace select "$ENVIRONMENT" 2>/dev/null; then
         echo -e "${RED}Error: Workspace '$ENVIRONMENT' not found. Deploy infrastructure first.${NC}"
         exit 1
-    }
+    fi
 
-    S3_BUCKET=$(aws-vault exec admin -- terraform output -raw s3_bucket_name 2>/dev/null || echo "")
-    CLOUDFRONT_ID=$(aws-vault exec admin -- terraform output -raw cloudfront_distribution_id 2>/dev/null || echo "")
-    API_URL=$(aws-vault exec admin -- terraform output -raw api_gateway_url 2>/dev/null || echo "")
+    echo -e "${YELLOW}Reading Terraform outputs...${NC}"
+    S3_BUCKET=$(aws-vault exec admin -- terraform output -raw s3_bucket_name 2>&1) || {
+        echo -e "${RED}Error getting s3_bucket_name: $S3_BUCKET${NC}"
+        S3_BUCKET=""
+    }
+    CLOUDFRONT_ID=$(aws-vault exec admin -- terraform output -raw cloudfront_distribution_id 2>&1) || {
+        echo -e "${RED}Error getting cloudfront_distribution_id: $CLOUDFRONT_ID${NC}"
+        CLOUDFRONT_ID=""
+    }
+    API_URL=$(aws-vault exec admin -- terraform output -raw api_gateway_url 2>&1) || {
+        echo -e "${RED}Error getting api_gateway_url: $API_URL${NC}"
+        API_URL=""
+    }
 
     if [ -z "$S3_BUCKET" ] || [ -z "$CLOUDFRONT_ID" ] || [ -z "$API_URL" ]; then
         echo -e "${RED}Error: Could not get deployment info from Terraform outputs${NC}"
+        echo "S3_BUCKET=$S3_BUCKET"
+        echo "CLOUDFRONT_ID=$CLOUDFRONT_ID"
+        echo "API_URL=$API_URL"
         echo "Make sure infrastructure is deployed first"
         exit 1
     fi
