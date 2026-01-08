@@ -22,6 +22,7 @@ func NewRouter(
 	chatHandler *ChatHandler,
 	authHandler *AuthHandler,
 	jobsHandler *JobsHandler,
+	goalsHandler *GoalsHandler,
 ) *Router {
 	mux := http.NewServeMux()
 	r := &Router{mux: mux, logger: logger}
@@ -36,6 +37,8 @@ func NewRouter(
 	mux.Handle("DELETE /meals", middleware.Auth(http.HandlerFunc(mealsHandler.DeleteMeal)))
 	mux.Handle("POST /chat-meals", middleware.Auth(http.HandlerFunc(chatHandler.ChatMealHistory)))
 	mux.Handle("GET /jobs/{jobId}", middleware.Auth(http.HandlerFunc(jobsHandler.GetJobStatus)))
+	mux.Handle("GET /user/goals", middleware.Auth(http.HandlerFunc(goalsHandler.GetGoals)))
+	mux.Handle("PUT /user/goals", middleware.Auth(http.HandlerFunc(goalsHandler.UpdateGoals)))
 
 	return r
 }

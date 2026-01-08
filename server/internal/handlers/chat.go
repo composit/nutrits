@@ -20,13 +20,15 @@ const (
 // ChatHandler handles chat-related operations.
 type ChatHandler struct {
 	mealsStore *db.MealsStore
+	usersStore *db.UsersStore
 	aiAgent    *ai.NutritionAgent
 }
 
 // NewChatHandler creates a new ChatHandler.
-func NewChatHandler(mealsStore *db.MealsStore, aiAgent *ai.NutritionAgent) *ChatHandler {
+func NewChatHandler(mealsStore *db.MealsStore, usersStore *db.UsersStore, aiAgent *ai.NutritionAgent) *ChatHandler {
 	return &ChatHandler{
 		mealsStore: mealsStore,
+		usersStore: usersStore,
 		aiAgent:    aiAgent,
 	}
 }
@@ -75,15 +77,31 @@ func (h *ChatHandler) ChatMealHistory(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Fetch user goals for context
+	userGoals, err := h.usersStore.GetGoals(userID)
+	if err != nil {
+		logger.Warn("Failed to fetch user goals, continuing without them", "error", err)
+	}
+
+	// Build goals context if available
+	var goalsContext string
+	if userGoals != "" {
+		goalsContext = fmt.Sprintf(`
+USER'S NUTRITION GOALS AND PRIORITIES:
+%s
+
+`, userGoals)
+	}
+
 	mealData, _ := json.MarshalIndent(mealSummary, "", "  ")
 	prompt := fmt.Sprintf(`Here is a user's meal history data followed by their question about it:
-
+%s
 MEAL HISTORY (%d meals):
 %s
 
 USER QUESTION: %s
 
-Please analyze the meal history and provide helpful insights to answer the user's question. Be specific and reference actual data from the meals when possible. If you can identify patterns, trends, or make recommendations based on the data, please include them. Focus on being helpful and informative.`, len(meals), string(mealData), chatReq.Question)
+Please analyze the meal history and provide helpful insights to answer the user's question. Be specific and reference actual data from the meals when possible. If you can identify patterns, trends, or make recommendations based on the data, please include them. When relevant, consider the user's goals and priorities in your response. Focus on being helpful and informative.`, goalsContext, len(meals), string(mealData), chatReq.Question)
 
 	logger.Info("Invoking nutrition agent for meal history chat analysis", "question_length", len(chatReq.Question), "meals_count", len(meals))
 	response, err := h.aiAgent.InvokeAgent(ctx, logger, prompt)

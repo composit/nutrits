@@ -24,14 +24,16 @@ const (
 // MealsHandler handles meal-related operations.
 type MealsHandler struct {
 	mealsStore *db.MealsStore
+	usersStore *db.UsersStore
 	aiAgent    *ai.NutritionAgent
 	jobsStore  *jobs.Store
 }
 
 // NewMealsHandler creates a new MealsHandler.
-func NewMealsHandler(mealsStore *db.MealsStore, aiAgent *ai.NutritionAgent, jobsStore *jobs.Store) *MealsHandler {
+func NewMealsHandler(mealsStore *db.MealsStore, usersStore *db.UsersStore, aiAgent *ai.NutritionAgent, jobsStore *jobs.Store) *MealsHandler {
 	return &MealsHandler{
 		mealsStore: mealsStore,
+		usersStore: usersStore,
 		aiAgent:    aiAgent,
 		jobsStore:  jobsStore,
 	}
@@ -109,7 +111,24 @@ func (h *MealsHandler) processAnalyzeMealJob(ctx context.Context, logger *slog.L
 		logger.Error("Failed to update job status to processing", "error", err)
 	}
 
-	prompt := fmt.Sprintf(`Analyze the nutritional content of the following meal: "%s"
+	// Fetch user goals to include in analysis
+	userGoals, err := h.usersStore.GetGoals(userID)
+	if err != nil {
+		logger.Warn("Failed to fetch user goals, continuing without them", "error", err)
+	}
+
+	// Build the prompt with optional goals context
+	var goalsContext string
+	if userGoals != "" {
+		goalsContext = fmt.Sprintf(`The user has the following nutrition goals and priorities:
+%s
+
+Please consider these goals when analyzing the meal and providing your analysis. Comment on how the meal aligns with or could be adjusted to better meet these goals.
+
+`, userGoals)
+	}
+
+	prompt := fmt.Sprintf(`%sAnalyze the nutritional content of the following meal: "%s"
 
 Please provide a detailed nutritional analysis. You should use the USDA nutrition database (via MCP if available) to get accurate nutritional information for the ingredients.
 
@@ -138,7 +157,7 @@ Return your response in the following JSON format:
 
 IMPORTANT: In the raw_usda_data field, include an array of all the complete USDA food detail responses you retrieved using get_food_details. Include the full foodNutrients array for each food so we preserve all nutrient data points.
 
-Make your best estimate based on typical serving sizes and common preparations if exact details aren't provided.`, mealReq.Description)
+Make your best estimate based on typical serving sizes and common preparations if exact details aren't provided.`, goalsContext, mealReq.Description)
 
 	logger.Info("Invoking nutrition agent for analysis")
 	response, err := h.aiAgent.InvokeAgent(ctx, logger, prompt)

@@ -18,6 +18,9 @@
               <span class="welcome-text">
                 Welcome, {{ user?.first_name || user?.email }}!
               </span>
+              <button @click="toggleGoals" class="goals-toggle-button" :class="{ active: showGoals }">
+                🎯 Goals
+              </button>
               <button @click="handleLogout" class="logout-button">
                 🚪 Sign Out
               </button>
@@ -25,6 +28,11 @@
           </div>
         </div>
       </header>
+
+      <!-- Collapsible Goals Panel -->
+      <transition name="slide">
+        <UserGoals v-if="showGoals" />
+      </transition>
 
       <main class="main">
         <div class="container">
@@ -59,6 +67,7 @@ import MealHistory from './components/MealHistory.vue'
 import MealHistoryChat from './components/MealHistoryChat.vue'
 import WeeklyDashboard from './components/WeeklyDashboard.vue'
 import LoginForm from './components/LoginForm.vue'
+import UserGoals from './components/UserGoals.vue'
 import { ref, onMounted } from 'vue'
 import { fetchMealHistory } from './services/api'
 import { useAuth } from './stores/auth'
@@ -70,13 +79,19 @@ export default {
     MealHistory,
     MealHistoryChat,
     WeeklyDashboard,
-    LoginForm
+    LoginForm,
+    UserGoals
   },
   setup() {
     const { isAuthenticated, user, logout, loadAuth } = useAuth()
     const meals = ref([])
     const isLoadingHistory = ref(false)
     const historyError = ref('')
+    const showGoals = ref(false)
+
+    const toggleGoals = () => {
+      showGoals.value = !showGoals.value
+    }
 
     const loadMealHistory = async () => {
       if (!isAuthenticated.value) return
@@ -139,6 +154,8 @@ export default {
       meals,
       isLoadingHistory,
       historyError,
+      showGoals,
+      toggleGoals,
       handleMealAnalyzed,
       handleMealDeleted,
       handleLoginSuccess,
@@ -221,6 +238,41 @@ export default {
 .logout-button:hover {
   background: rgba(255, 255, 255, 0.3);
   transform: translateY(-1px);
+}
+
+.goals-toggle-button {
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: white;
+  padding: 0.5rem 1rem;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 500;
+  transition: all 0.3s ease;
+}
+
+.goals-toggle-button:hover {
+  background: rgba(255, 255, 255, 0.3);
+  transform: translateY(-1px);
+}
+
+.goals-toggle-button.active {
+  background: rgba(255, 255, 255, 0.4);
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+/* Slide transition for goals panel */
+.slide-enter-active,
+.slide-leave-active {
+  transition: all 0.3s ease;
+  max-height: 500px;
+  overflow: hidden;
+}
+
+.slide-enter-from,
+.slide-leave-to {
+  max-height: 0;
+  opacity: 0;
 }
 
 .main {

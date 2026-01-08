@@ -70,13 +70,14 @@ func NewApp(ctx context.Context, logger *slog.Logger) (*App, error) {
 	jobsStore := jobs.NewStore(dynamoClient)
 
 	// Create handlers
-	mealsHandler := handlers.NewMealsHandler(mealsStore, aiAgent, jobsStore)
-	chatHandler := handlers.NewChatHandler(mealsStore, aiAgent)
+	mealsHandler := handlers.NewMealsHandler(mealsStore, usersStore, aiAgent, jobsStore)
+	chatHandler := handlers.NewChatHandler(mealsStore, usersStore, aiAgent)
 	authHandler := handlers.NewAuthHandler(usersStore)
 	jobsHandler := handlers.NewJobsHandler(jobsStore)
+	goalsHandler := handlers.NewGoalsHandler(usersStore)
 
 	// Create router (implements http.Handler)
-	app.router = handlers.NewRouter(logger, mealsHandler, chatHandler, authHandler, jobsHandler)
+	app.router = handlers.NewRouter(logger, mealsHandler, chatHandler, authHandler, jobsHandler, goalsHandler)
 
 	logger.Info("Application initialized successfully")
 	return app, nil

@@ -32,6 +32,7 @@ type User struct {
 	Email     string         `json:"email"`
 	FirstName sql.NullString `json:"-"`
 	LastName  sql.NullString `json:"-"`
+	Goals     sql.NullString `json:"-"`
 	CreatedAt time.Time      `json:"created_at"`
 }
 
@@ -42,12 +43,14 @@ func (u User) MarshalJSON() ([]byte, error) {
 		Email     string    `json:"email"`
 		FirstName string    `json:"first_name"`
 		LastName  string    `json:"last_name"`
+		Goals     string    `json:"goals"`
 		CreatedAt time.Time `json:"created_at"`
 	}{
 		ID:        u.ID,
 		Email:     u.Email,
 		FirstName: u.FirstName.String,
 		LastName:  u.LastName.String,
+		Goals:     u.Goals.String,
 		CreatedAt: u.CreatedAt,
 	})
 }
@@ -89,4 +92,14 @@ type MealAnalysis struct {
 // ChatMealRequest represents a request to chat about meal history
 type ChatMealRequest struct {
 	Question string `json:"question"`
+}
+
+// GoalsRequest represents a request to update user goals
+type GoalsRequest struct {
+	Goals string `json:"goals"`
+}
+
+// GoalsResponse represents the response for goals endpoints
+type GoalsResponse struct {
+	Goals string `json:"goals"`
 }

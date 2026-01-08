@@ -235,4 +235,21 @@ export const healthCheck = () => {
   return api.get('/health')
 }
 
+/**
+ * Get user's nutrition goals
+ * @returns {Promise} - User's goals data
+ */
+export const getUserGoals = () => {
+  return api.get('/user/goals')
+}
+
+/**
+ * Update user's nutrition goals
+ * @param {string} goals - The new goals text
+ * @returns {Promise} - Updated goals data
+ */
+export const updateUserGoals = (goals) => {
+  return api.put('/user/goals', { goals })
+}
+
 export default api

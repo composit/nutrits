@@ -24,10 +24,10 @@ func (s *UsersStore) GetByEmail(email string) (*models.User, string, error) {
 	var passwordHash string
 
 	err := s.db.QueryRow(`
-		SELECT id, email, password_hash, first_name, last_name, created_at
+		SELECT id, email, password_hash, first_name, last_name, goals, created_at
 		FROM users WHERE email = $1`,
 		email,
-	).Scan(&user.ID, &user.Email, &passwordHash, &user.FirstName, &user.LastName, &user.CreatedAt)
+	).Scan(&user.ID, &user.Email, &passwordHash, &user.FirstName, &user.LastName, &user.Goals, &user.CreatedAt)
 
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -63,4 +63,39 @@ func toNullString(s string) sql.NullString {
 		return sql.NullString{String: "", Valid: false}
 	}
 	return sql.NullString{String: s, Valid: true}
+}
+
+// GetGoals retrieves the goals for a user by ID.
+func (s *UsersStore) GetGoals(userID int) (string, error) {
+	var goals sql.NullString
+
+	err := s.db.QueryRow(`SELECT goals FROM users WHERE id = $1`, userID).Scan(&goals)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return "", sql.ErrNoRows
+		}
+		return "", fmt.Errorf("failed to get user goals: %w", err)
+	}
+
+	return goals.String, nil
+}
+
+// UpdateGoals updates the goals for a user.
+func (s *UsersStore) UpdateGoals(userID int, goals string) error {
+	result, err := s.db.Exec(`UPDATE users SET goals = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
+		toNullString(goals), userID)
+	if err != nil {
+		return fmt.Errorf("failed to update goals: %w", err)
+	}
+
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to check affected rows: %w", err)
+	}
+
+	if rows == 0 {
+		return sql.ErrNoRows
+	}
+
+	return nil
 }

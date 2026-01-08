@@ -1,0 +1,82 @@
+package handlers
+
+import (
+	"database/sql"
+	"encoding/json"
+	"net/http"
+
+	"github.com/mr_mattr/nutrits/server/internal/db"
+	"github.com/mr_mattr/nutrits/server/internal/middleware"
+	"github.com/mr_mattr/nutrits/server/models"
+)
+
+const maxGoalsLength = 2000
+
+// GoalsHandler handles user goals operations.
+type GoalsHandler struct {
+	usersStore *db.UsersStore
+}
+
+// NewGoalsHandler creates a new GoalsHandler.
+func NewGoalsHandler(usersStore *db.UsersStore) *GoalsHandler {
+	return &GoalsHandler{
+		usersStore: usersStore,
+	}
+}
+
+// GetGoals retrieves the current user's goals.
+func (h *GoalsHandler) GetGoals(w http.ResponseWriter, r *http.Request) {
+	logger := middleware.GetLogger(r.Context())
+	userID := middleware.GetUserID(r.Context())
+
+	logger.Info("Fetching user goals", "user_id", userID)
+
+	goals, err := h.usersStore.GetGoals(userID)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			logger.Warn("User not found", "user_id", userID)
+			Error(w, http.StatusNotFound, "User not found")
+			return
+		}
+		logger.Error("Failed to get goals", "error", err)
+		Error(w, http.StatusInternalServerError, "Failed to retrieve goals")
+		return
+	}
+
+	JSON(w, http.StatusOK, models.GoalsResponse{Goals: goals})
+}
+
+// UpdateGoals updates the current user's goals.
+func (h *GoalsHandler) UpdateGoals(w http.ResponseWriter, r *http.Request) {
+	logger := middleware.GetLogger(r.Context())
+	userID := middleware.GetUserID(r.Context())
+
+	logger.Info("Updating user goals", "user_id", userID)
+
+	var req models.GoalsRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		logger.Error("Failed to decode goals request", "error", err)
+		Error(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	if len(req.Goals) > maxGoalsLength {
+		logger.Warn("Goals text too long", "length", len(req.Goals))
+		Error(w, http.StatusBadRequest, "Goals must be less than 2000 characters")
+		return
+	}
+
+	if err := h.usersStore.UpdateGoals(userID, req.Goals); err != nil {
+		if err == sql.ErrNoRows {
+			logger.Warn("User not found", "user_id", userID)
+			Error(w, http.StatusNotFound, "User not found")
+			return
+		}
+		logger.Error("Failed to update goals", "error", err)
+		Error(w, http.StatusInternalServerError, "Failed to update goals")
+		return
+	}
+
+	logger.Info("Goals updated successfully", "user_id", userID)
+	JSON(w, http.StatusOK, models.GoalsResponse{Goals: req.Goals})
+}
