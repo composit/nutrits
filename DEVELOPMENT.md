@@ -177,6 +177,43 @@ ORDER BY eaten_at DESC
 LIMIT 10;
 ```
 
+### Database Migrations
+
+The project uses a simple, zero-dependency migration system with numbered SQL files.
+
+**Run pending migrations:**
+```bash
+make migrate
+```
+
+**Preview migrations without applying:**
+```bash
+make migrate-dry-run
+```
+
+**Create a new migration:**
+```bash
+make migrate-new NAME=add_user_preferences
+# Creates: server/migrations/0002_add_user_preferences.sql
+```
+
+**Migration files** are located in `server/migrations/` and are applied in order by version number. Each migration runs in a transaction, so partial failures won't corrupt your database.
+
+**For production:** Run migrations via the bastion host before deploying new code:
+```bash
+# 1. Open SSH tunnel to Aurora through bastion
+ssh -i ~/.ssh/nutrits-bastion.pem -L 5432:<aurora-endpoint>:5432 ec2-user@<bastion-ip>
+
+# 2. In another terminal, run migrations
+cd server && ./migrate -host localhost -sslmode require \
+    -user <db-user> -password <db-pass> -dbname nutrits
+
+# 3. Mark migrations as deployed
+make migrate-mark-deployed ENV=prod
+```
+
+The deploy script (`./deploy.sh`) will detect pending migrations and remind you to run them before deploying.
+
 ### Test API Endpoints
 
 **Login:**

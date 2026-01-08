@@ -1,6 +1,7 @@
 .PHONY: help dev dev-up dev-down dev-restart dev-logs dev-status dev-clean dev-rebuild \
         build server-build mcp-build ui-build test server-test lint server-lint ui-lint \
-        fmt deploy tf-plan tf-apply install-deps check-tools psql
+        fmt deploy tf-plan tf-apply install-deps check-tools psql \
+        migrate migrate-dry-run migrate-new migrate-build migrate-mark-deployed
 
 # Default target
 help:
@@ -35,6 +36,12 @@ help:
 	@echo "  deploy         - Deploy to AWS"
 	@echo "  tf-plan        - Preview Terraform changes"
 	@echo "  tf-apply       - Apply Terraform changes"
+	@echo ""
+	@echo "Database:"
+	@echo "  migrate            - Run pending database migrations (local)"
+	@echo "  migrate-dry-run    - Preview migrations without applying"
+	@echo "  migrate-new        - Create a new migration file (NAME=description)"
+	@echo "  migrate-mark-deployed - Mark migrations as deployed (ENV=prod|staging)"
 	@echo ""
 	@echo "Setup:"
 	@echo "  install-deps   - Install all dependencies"
@@ -176,6 +183,41 @@ tf-apply:
 	cd tf && terraform apply
 
 # =============================================================================
+# Database Migrations
+# =============================================================================
+
+migrate-build:
+	@echo "Building migrate tool..."
+	cd server && go build -o migrate ./cmd/migrate
+
+migrate: migrate-build
+	@echo "Running database migrations..."
+	cd server && ./migrate -dir migrations
+
+migrate-dry-run: migrate-build
+	@echo "Previewing pending migrations..."
+	cd server && ./migrate -dir migrations -dry-run
+
+migrate-new:
+ifndef NAME
+	$(error NAME is required. Usage: make migrate-new NAME=add_user_settings)
+endif
+	$(eval VERSION := $(shell printf "%04d" $$(($$(ls -1 server/migrations/*.sql 2>/dev/null | wc -l) + 1))))
+	@echo "Creating migration $(VERSION)_$(NAME).sql"
+	@echo "-- Migration: $(VERSION)_$(NAME)" > server/migrations/$(VERSION)_$(NAME).sql
+	@echo "-- Description: TODO - Add description" >> server/migrations/$(VERSION)_$(NAME).sql
+	@echo "" >> server/migrations/$(VERSION)_$(NAME).sql
+	@echo "Created: server/migrations/$(VERSION)_$(NAME).sql"
+
+migrate-mark-deployed:
+ifndef ENV
+	$(error ENV is required. Usage: make migrate-mark-deployed ENV=prod)
+endif
+	@echo "Marking migrations as deployed for $(ENV)..."
+	git tag -f "deployed-migrations-$(ENV)" HEAD
+	@echo "Tagged HEAD as deployed-migrations-$(ENV)"
+
+# =============================================================================
 # Setup
 # =============================================================================
 
@@ -198,5 +240,6 @@ clean:
 	rm -f server/bootstrap server/function.zip
 	rm -f server/cmd/usda-mcp/bootstrap
 	rm -f server/usda-mcp-function.zip
+	rm -f server/migrate
 	rm -rf ui/dist
 	@echo "Build artifacts cleaned"

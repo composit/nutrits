@@ -29,10 +29,11 @@ echo -e "${BLUE}Environment: ${GREEN}$ENVIRONMENT${NC}"
 echo ""
 
 # Git tag names for tracking deployments (environment-specific)
-# 3-component approach: Lambdas, Terraform, UI
+# 4-component approach: Lambdas, Terraform, UI, Migrations
 LAMBDA_TAG="deployed-lambdas-${ENVIRONMENT}"
 TERRAFORM_TAG="deployed-terraform-${ENVIRONMENT}"
 UI_TAG="deployed-ui-${ENVIRONMENT}"
+MIGRATIONS_TAG="deployed-migrations-${ENVIRONMENT}"
 
 # Pass paths for secrets (shared across environments)
 DB_PASS_PATH="aws/nutrits/db-password"
@@ -347,18 +348,21 @@ print_header "NutriTS Deployment - $ENVIRONMENT"
 
 check_prerequisites
 
-# Paths to check for changes (3-component approach)
-# Lambda code: server/ and loki_forwarder.go
-LAMBDA_PATHS=("server/" "tf/loki_forwarder.go")
+# Paths to check for changes (4-component approach)
+# Lambda code: server/ (excluding migrations) and loki_forwarder.go
+LAMBDA_PATHS=("server/" "tf/loki_forwarder.go" ":!server/migrations/")
 # Terraform: all .tf files
 TERRAFORM_PATHS=("tf/*.tf")
 # UI: frontend code
 UI_PATHS=("ui/")
+# Migrations: SQL migration files
+MIGRATIONS_PATHS=("server/migrations/")
 
 # Detect what has changed
 lambdas_changed=false
 terraform_changed=false
 ui_changed=false
+migrations_changed=false
 
 if has_changes "$LAMBDA_TAG" "${LAMBDA_PATHS[@]}"; then
     lambdas_changed=true
@@ -372,8 +376,21 @@ if has_changes "$UI_TAG" "${UI_PATHS[@]}"; then
     ui_changed=true
 fi
 
+if has_changes "$MIGRATIONS_TAG" "${MIGRATIONS_PATHS[@]}"; then
+    migrations_changed=true
+fi
+
 # Show status
 echo -e "${BLUE}Deployment Status:${NC}"
+echo ""
+
+if $migrations_changed; then
+    echo -e "  Migrations: ${RED}PENDING - Run before deploying!${NC}"
+    show_changes "$MIGRATIONS_TAG" "${MIGRATIONS_PATHS[@]}"
+else
+    echo -e "  Migrations: ${GREEN}No changes${NC}"
+fi
+
 echo ""
 
 if $lambdas_changed; then
@@ -402,6 +419,32 @@ else
 fi
 
 echo ""
+
+# Warn about pending migrations
+if $migrations_changed; then
+    echo -e "${RED}════════════════════════════════════════════════════════════════${NC}"
+    echo -e "${RED}  WARNING: Database migrations need to be applied!${NC}"
+    echo -e "${RED}════════════════════════════════════════════════════════════════${NC}"
+    echo ""
+    echo -e "  Run migrations via bastion before deploying new code:"
+    echo ""
+    echo -e "    ${YELLOW}# 1. SSH to bastion with port forwarding${NC}"
+    echo -e "    ssh -i ~/.ssh/nutrits-bastion.pem -L 5432:<aurora-endpoint>:5432 ec2-user@<bastion-ip>"
+    echo ""
+    echo -e "    ${YELLOW}# 2. In another terminal, run migrations${NC}"
+    echo -e "    cd server && ./migrate -host localhost -sslmode require \\"
+    echo -e "        -user <db-user> -password <db-pass> -dbname nutrits"
+    echo ""
+    echo -e "  After migrations complete successfully, mark them as deployed:"
+    echo -e "    ${YELLOW}make migrate-mark-deployed ENV=$ENVIRONMENT${NC}"
+    echo ""
+    read -p "Continue with deployment anyway? (yes/no): " confirm
+    if [ "$confirm" != "yes" ]; then
+        echo -e "${YELLOW}Deployment cancelled. Run migrations first.${NC}"
+        exit 0
+    fi
+    echo ""
+fi
 
 # If nothing changed, offer to deploy anyway
 if ! $lambdas_changed && ! $terraform_changed && ! $ui_changed; then

@@ -8,6 +8,8 @@ server/cmd/usda-mcp/bootstrap.*
 server/cmd/usda-mcp/usda-mcp
 server/cmd/usda-mcp/usda-mcp.*
 server/cmd/hash-password/hash-password
+server/cmd/migrate/migrate
+server/migrate
 
 # Lambda function packages
 *.zip
