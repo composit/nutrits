@@ -85,12 +85,13 @@ resource "aws_iam_role_policy_attachment" "usda_mcp_lambda_basic_execution" {
 }
 
 # Allow Bedrock to invoke the USDA MCP Lambda function
+# Inline agents use ARN pattern: arn:aws:bedrock:{region}:{account}:agent-alias/INLINE_AGENT/*
 resource "aws_lambda_permission" "allow_bedrock" {
   statement_id  = "AllowBedrockInvoke"
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.usda_mcp.function_name
   principal     = "bedrock.amazonaws.com"
-  source_account = data.aws_caller_identity.current.account_id
+  source_arn    = "arn:aws:bedrock:${var.aws_region}:${data.aws_caller_identity.current.account_id}:agent-alias/*"
 }
 
 resource "aws_iam_role_policy" "lambda_rds_policy" {

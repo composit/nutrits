@@ -43,13 +43,19 @@ resource "aws_iam_role_policy_attachment" "loki_forwarder_basic_execution" {
   role       = aws_iam_role.loki_forwarder_role.name
 }
 
+# CloudWatch Log group for bedrock_processor Lambda
+resource "aws_cloudwatch_log_group" "bedrock_processor_logs" {
+  name              = "/aws/lambda/${aws_lambda_function.bedrock_processor.function_name}"
+  retention_in_days = 14
+}
+
 # Permission for CloudWatch Logs to invoke the Lambda (Lambda logs)
 resource "aws_lambda_permission" "allow_cloudwatch_logs_lambda" {
   statement_id  = "AllowExecutionFromCloudWatchLogsLambda"
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.loki_forwarder.function_name
   principal     = "logs.amazonaws.com"
-  source_arn    = "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/lambda/${aws_lambda_function.bedrock_processor.function_name}:*"
+  source_arn    = "${aws_cloudwatch_log_group.bedrock_processor_logs.arn}:*"
 }
 
 # Permission for CloudWatch Logs to invoke the Lambda (API Gateway logs)
@@ -93,7 +99,7 @@ resource "aws_lambda_permission" "allow_cloudwatch_logs_usda_mcp" {
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.loki_forwarder.function_name
   principal     = "logs.amazonaws.com"
-  source_arn    = "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/lambda/${aws_lambda_function.usda_mcp.function_name}:*"
+  source_arn    = "${aws_cloudwatch_log_group.usda_mcp_logs.arn}:*"
 }
 
 # CloudWatch Logs subscription filter for USDA MCP logs
