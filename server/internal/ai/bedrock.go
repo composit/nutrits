@@ -50,7 +50,7 @@ func (a *NutritionAgent) InvokeAgent(ctx context.Context, logger *slog.Logger, p
 			ActionGroupName: stringPtr("USDANutritionTools"),
 			Description:     stringPtr("Tools for accessing USDA Food Data Central nutrition data"),
 			ActionGroupExecutor: &types.ActionGroupExecutorMemberLambda{
-				Value: "arn:aws:lambda:" + os.Getenv("AWS_REGION") + ":" + os.Getenv("AWS_ACCOUNT_ID") + ":function:" + os.Getenv("PROJECT_NAME") + "-usda-nutrition-mcp",
+				Value: "arn:aws:lambda:" + os.Getenv("AWS_REGION") + ":" + os.Getenv("AWS_ACCOUNT_ID") + ":function:" + os.Getenv("PROJECT_NAME") + "-" + os.Getenv("ENVIRONMENT") + "-usda-nutrition-mcp",
 			},
 			ApiSchema: &types.APISchemaMemberPayload{
 				Value: getUSDAActionSchema(),

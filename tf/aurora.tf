@@ -14,17 +14,22 @@ resource "aws_secretsmanager_secret_version" "db_password" {
   })
 }
 
+# Use legacy names for prod (without environment prefix) to avoid destroying existing resources
+locals {
+  aurora_name_prefix = var.environment == "prod" ? var.project_name : "${var.project_name}-${var.environment}"
+}
+
 resource "aws_db_subnet_group" "aurora_subnet_group" {
-  name       = "${var.project_name}-aurora-subnet-group"
+  name       = "${local.aurora_name_prefix}-aurora-subnet-group"
   subnet_ids = aws_subnet.private[*].id
 
   tags = {
-    Name = "${var.project_name} Aurora DB subnet group"
+    Name = "${local.aurora_name_prefix} Aurora DB subnet group"
   }
 }
 
 resource "aws_rds_cluster" "aurora_cluster" {
-  cluster_identifier      = "${var.project_name}-aurora-cluster"
+  cluster_identifier      = "${local.aurora_name_prefix}-aurora-cluster"
   engine                  = "aurora-postgresql"
   engine_mode             = "provisioned"
   engine_version          = "15"
@@ -50,7 +55,7 @@ resource "aws_rds_cluster" "aurora_cluster" {
 }
 
 resource "aws_rds_cluster_instance" "aurora_instance" {
-  identifier         = "${var.project_name}-aurora-instance-1"
+  identifier         = "${local.aurora_name_prefix}-aurora-instance-1"
   cluster_identifier = aws_rds_cluster.aurora_cluster.id
   instance_class     = "db.serverless"
   engine             = aws_rds_cluster.aurora_cluster.engine

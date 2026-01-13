@@ -14,6 +14,7 @@ resource "aws_lambda_function" "loki_forwarder" {
       LOKI_URL      = var.grafana_loki_url
       LOKI_USERNAME = var.grafana_loki_username
       LOKI_API_KEY  = var.grafana_loki_api_key
+      ENVIRONMENT   = var.environment
     }
   }
 }
@@ -63,7 +64,7 @@ resource "aws_lambda_permission" "allow_cloudwatch_logs_api_gateway" {
 # CloudWatch Logs subscription filter for Lambda logs
 resource "aws_cloudwatch_log_subscription_filter" "lambda_to_loki" {
   name            = "${var.project_name}-${var.environment}-lambda-to-loki"
-  log_group_name  = "/aws/lambda/${aws_lambda_function.bedrock_processor.function_name}"
+  log_group_name  = aws_cloudwatch_log_group.bedrock_processor_logs.name
   filter_pattern  = ""
   destination_arn = aws_lambda_function.loki_forwarder.arn
 
@@ -80,6 +81,12 @@ resource "aws_cloudwatch_log_subscription_filter" "api_gateway_to_loki" {
   depends_on = [aws_lambda_permission.allow_cloudwatch_logs_api_gateway]
 }
 
+# CloudWatch Log group for USDA MCP Lambda
+resource "aws_cloudwatch_log_group" "usda_mcp_logs" {
+  name              = "/aws/lambda/${aws_lambda_function.usda_mcp.function_name}"
+  retention_in_days = 14
+}
+
 # Permission for CloudWatch Logs to invoke the Lambda (USDA MCP logs)
 resource "aws_lambda_permission" "allow_cloudwatch_logs_usda_mcp" {
   statement_id  = "AllowExecutionFromCloudWatchLogsUSDAMCP"
@@ -92,12 +99,11 @@ resource "aws_lambda_permission" "allow_cloudwatch_logs_usda_mcp" {
 # CloudWatch Logs subscription filter for USDA MCP logs
 resource "aws_cloudwatch_log_subscription_filter" "usda_mcp_to_loki" {
   name            = "${var.project_name}-${var.environment}-usda-mcp-to-loki"
-  log_group_name  = "/aws/lambda/${aws_lambda_function.usda_mcp.function_name}"
+  log_group_name  = aws_cloudwatch_log_group.usda_mcp_logs.name
   filter_pattern  = ""
   destination_arn = aws_lambda_function.loki_forwarder.arn
 
   depends_on = [aws_lambda_permission.allow_cloudwatch_logs_usda_mcp]
 }
 
-# Log group for the Loki forwarder itself (created automatically by Lambda)
-# The bedrock_processor, API gateway, and USDA MCP log groups already exist
+# Note: The Loki forwarder's own log group is created automatically by Lambda

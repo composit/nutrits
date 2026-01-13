@@ -82,7 +82,7 @@ output "cloudfront_distribution_arn" {
 
 output "website_url" {
   description = "URL of the website"
-  value       = "https://nutrits.composition9.com"
+  value       = "https://${var.domain_name}"
 }
 
 output "acm_certificate_arn" {
@@ -110,7 +110,7 @@ output "frontend_deploy_access_key_id" {
 output "deployment_info" {
   description = "Deployment information"
   value = {
-    frontend_url    = "https://nutrits.composition9.com"
+    frontend_url    = "https://${var.domain_name}"
     api_url         = aws_api_gateway_stage.prod.invoke_url
     s3_bucket       = aws_s3_bucket.frontend.bucket
     cloudfront_id   = aws_cloudfront_distribution.frontend.id
