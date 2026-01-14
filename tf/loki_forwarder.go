@@ -52,6 +52,7 @@ var (
 	lokiURL      = os.Getenv("LOKI_URL")
 	lokiUsername = os.Getenv("LOKI_USERNAME")
 	lokiAPIKey   = os.Getenv("LOKI_API_KEY")
+	environment  = os.Getenv("ENVIRONMENT")
 )
 
 func handler(ctx context.Context, event events.CloudwatchLogsEvent) (LambdaResponse, error) {
@@ -87,9 +88,10 @@ func handler(ctx context.Context, event events.CloudwatchLogsEvent) (LambdaRespo
 
 		stream := LokiStream{
 			Stream: map[string]string{
-				"log_group":  logData.LogGroup,
-				"log_stream": logData.LogStream,
-				"job":        "cloudwatch",
+				"log_group":   logData.LogGroup,
+				"log_stream":  logData.LogStream,
+				"job":         "cloudwatch",
+				"environment": environment,
 			},
 			Values: [][]string{
 				{timestampNs, logEvent.Message},

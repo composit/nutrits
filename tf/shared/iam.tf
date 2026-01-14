@@ -1,8 +1,9 @@
-# CloudWatch Logs Resources and User Management
+# Shared IAM Resources
+# CloudWatch/Grafana users that don't need to be per-environment
 
-# Standalone managed policy that can be attached to users
+# Standalone managed policy for CloudWatch logs access
 resource "aws_iam_policy" "cloudwatch_logs_reader_policy" {
-  name        = "${var.project_name}-${var.environment}-cloudwatch-logs-reader-policy"
+  name        = "${var.project_name}-shared-cloudwatch-logs-reader-policy"
   description = "Policy to allow reading CloudWatch logs and metrics"
 
   policy = jsonencode({
@@ -48,9 +49,9 @@ resource "aws_iam_policy" "cloudwatch_logs_reader_policy" {
   })
 }
 
-# Create a user for Grafana to read CloudWatch logs
+# Grafana CloudWatch reader user (shared across environments)
 resource "aws_iam_user" "grafana_cloudwatch_reader" {
-  name = "${var.project_name}-${var.environment}-grafana-logs-reader"
+  name = "${var.project_name}-shared-grafana-logs-reader"
   path = "/"
 
   tags = {
@@ -59,33 +60,18 @@ resource "aws_iam_user" "grafana_cloudwatch_reader" {
   }
 }
 
-# Attach the CloudWatch logs reader policy to the user
 resource "aws_iam_user_policy_attachment" "grafana_logs_reader_attachment" {
   user       = aws_iam_user.grafana_cloudwatch_reader.name
   policy_arn = aws_iam_policy.cloudwatch_logs_reader_policy.arn
 }
 
-# Create access key for programmatic access (needed by Grafana)
 resource "aws_iam_access_key" "grafana_cloudwatch_key" {
   user = aws_iam_user.grafana_cloudwatch_reader.name
 }
 
-# Output the access key ID
-output "grafana_access_key_id" {
-  value       = aws_iam_access_key.grafana_cloudwatch_key.id
-  description = "Access key ID for Grafana CloudWatch integration"
-}
-
-# Sensitive output for the secret key
-output "grafana_secret_access_key" {
-  value       = aws_iam_access_key.grafana_cloudwatch_key.secret
-  sensitive   = true
-  description = "Secret access key for Grafana CloudWatch integration"
-}
-
-# Create a user for CLI access to CloudWatch logs
+# CLI CloudWatch reader user (shared across environments)
 resource "aws_iam_user" "cloudwatch_cli_reader" {
-  name = "${var.project_name}-${var.environment}-cloudwatch-cli-reader"
+  name = "${var.project_name}-shared-cloudwatch-cli-reader"
   path = "/"
 
   tags = {
@@ -94,26 +80,11 @@ resource "aws_iam_user" "cloudwatch_cli_reader" {
   }
 }
 
-# Attach the CloudWatch logs reader policy to the CLI user
 resource "aws_iam_user_policy_attachment" "cli_logs_reader_attachment" {
   user       = aws_iam_user.cloudwatch_cli_reader.name
   policy_arn = aws_iam_policy.cloudwatch_logs_reader_policy.arn
 }
 
-# Create access key for CLI access
 resource "aws_iam_access_key" "cloudwatch_cli_key" {
   user = aws_iam_user.cloudwatch_cli_reader.name
-}
-
-# Output the CLI access key ID
-output "cloudwatch_cli_access_key_id" {
-  value       = aws_iam_access_key.cloudwatch_cli_key.id
-  description = "Access key ID for CloudWatch CLI access"
-}
-
-# Sensitive output for the CLI secret key
-output "cloudwatch_cli_secret_access_key" {
-  value       = aws_iam_access_key.cloudwatch_cli_key.secret
-  sensitive   = true
-  description = "Secret access key for CloudWatch CLI access"
 }

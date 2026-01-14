@@ -1,3 +1,6 @@
+# Frontend Module
+# Contains: S3 bucket, CloudFront distribution, ACM certificate, deployment IAM user
+
 # ACM Certificate for CloudFront (must be in us-east-1)
 resource "aws_acm_certificate" "frontend" {
   domain_name       = var.domain_name
@@ -8,7 +11,7 @@ resource "aws_acm_certificate" "frontend" {
   }
 
   tags = {
-    Name        = "${var.project_name}-frontend-cert"
+    Name        = "${var.project_name}-${var.environment}-frontend-cert"
     Environment = var.environment
     Project     = var.project_name
   }
@@ -19,13 +22,12 @@ resource "aws_s3_bucket" "frontend" {
   bucket = "${var.project_name}-frontend-${var.environment}"
 
   tags = {
-    Name        = "${var.project_name}-frontend"
+    Name        = "${var.project_name}-${var.environment}-frontend"
     Environment = var.environment
     Project     = var.project_name
   }
 }
 
-# S3 bucket versioning
 resource "aws_s3_bucket_versioning" "frontend" {
   bucket = aws_s3_bucket.frontend.id
   versioning_configuration {
@@ -33,7 +35,6 @@ resource "aws_s3_bucket_versioning" "frontend" {
   }
 }
 
-# S3 bucket server-side encryption
 resource "aws_s3_bucket_server_side_encryption_configuration" "frontend" {
   bucket = aws_s3_bucket.frontend.id
 
@@ -44,7 +45,6 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "frontend" {
   }
 }
 
-# S3 bucket public access block
 resource "aws_s3_bucket_public_access_block" "frontend" {
   bucket = aws_s3_bucket.frontend.id
 
@@ -54,7 +54,6 @@ resource "aws_s3_bucket_public_access_block" "frontend" {
   restrict_public_buckets = true
 }
 
-# S3 bucket website configuration
 resource "aws_s3_bucket_website_configuration" "frontend" {
   bucket = aws_s3_bucket.frontend.id
 
@@ -63,14 +62,14 @@ resource "aws_s3_bucket_website_configuration" "frontend" {
   }
 
   error_document {
-    key = "index.html" # SPA routing - serve index.html for all routes
+    key = "index.html"
   }
 }
 
 # CloudFront Origin Access Control
 resource "aws_cloudfront_origin_access_control" "frontend" {
   name                              = "${var.project_name}-${var.environment}-frontend-oac"
-  description                       = "OAC for ${var.project_name} frontend"
+  description                       = "OAC for ${var.project_name} ${var.environment} frontend"
   origin_access_control_origin_type = "s3"
   signing_behavior                  = "always"
   signing_protocol                  = "sigv4"
@@ -89,7 +88,6 @@ resource "aws_cloudfront_distribution" "frontend" {
   default_root_object = "index.html"
   aliases             = [var.domain_name]
 
-  # Cache behaviors
   default_cache_behavior {
     allowed_methods  = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"]
     cached_methods   = ["GET", "HEAD"]
@@ -104,13 +102,11 @@ resource "aws_cloudfront_distribution" "frontend" {
 
     viewer_protocol_policy = "redirect-to-https"
     min_ttl                = 0
-    default_ttl            = 3600   # 1 hour
-    max_ttl                = 86400  # 24 hours
-
-    compress = true
+    default_ttl            = 3600
+    max_ttl                = 86400
+    compress               = true
   }
 
-  # Cache behavior for static assets (longer TTL)
   ordered_cache_behavior {
     path_pattern     = "/assets/*"
     allowed_methods  = ["GET", "HEAD", "OPTIONS"]
@@ -126,13 +122,11 @@ resource "aws_cloudfront_distribution" "frontend" {
 
     viewer_protocol_policy = "redirect-to-https"
     min_ttl                = 0
-    default_ttl            = 31536000  # 1 year
-    max_ttl                = 31536000  # 1 year
-
-    compress = true
+    default_ttl            = 31536000
+    max_ttl                = 31536000
+    compress               = true
   }
 
-  # Custom error pages for SPA routing
   custom_error_response {
     error_code         = 403
     response_code      = 200
@@ -151,7 +145,7 @@ resource "aws_cloudfront_distribution" "frontend" {
     }
   }
 
-  price_class = "PriceClass_100" # Use only North America and Europe edge locations
+  price_class = "PriceClass_100"
 
   viewer_certificate {
     acm_certificate_arn      = aws_acm_certificate.frontend.arn
@@ -160,7 +154,7 @@ resource "aws_cloudfront_distribution" "frontend" {
   }
 
   tags = {
-    Name        = "${var.project_name}-frontend-cloudfront"
+    Name        = "${var.project_name}-${var.environment}-frontend-cloudfront"
     Environment = var.environment
     Project     = var.project_name
   }
@@ -193,19 +187,18 @@ resource "aws_s3_bucket_policy" "frontend" {
   depends_on = [aws_s3_bucket_public_access_block.frontend]
 }
 
-# IAM user for GitHub Actions deployment
+# IAM user for deployment
 resource "aws_iam_user" "frontend_deploy" {
   name = "${var.project_name}-${var.environment}-frontend-deploy"
   path = "/"
 
   tags = {
-    Name        = "${var.project_name}-frontend-deploy"
+    Name        = "${var.project_name}-${var.environment}-frontend-deploy"
     Environment = var.environment
     Project     = var.project_name
   }
 }
 
-# IAM policy for frontend deployment
 resource "aws_iam_policy" "frontend_deploy" {
   name        = "${var.project_name}-${var.environment}-frontend-deploy-policy"
   description = "Policy for deploying frontend to S3 and invalidating CloudFront"
@@ -240,18 +233,16 @@ resource "aws_iam_policy" "frontend_deploy" {
   })
 }
 
-# Attach policy to user
 resource "aws_iam_user_policy_attachment" "frontend_deploy" {
   user       = aws_iam_user.frontend_deploy.name
   policy_arn = aws_iam_policy.frontend_deploy.arn
 }
 
-# Access keys for deployment (output only, create manually or via AWS CLI)
 resource "aws_iam_access_key" "frontend_deploy" {
   user = aws_iam_user.frontend_deploy.name
 }
 
-# Store access key in AWS Systems Manager Parameter Store
+# Store access keys in SSM Parameter Store
 resource "aws_ssm_parameter" "frontend_deploy_access_key" {
   name  = "/${var.project_name}/${var.environment}/frontend/deploy/access-key-id"
   type  = "SecureString"

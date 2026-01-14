@@ -1,7 +1,9 @@
-# Security group for database bastion
+# Shared Bastion Host for Database Access
+# Single bastion serves all environments - connect to appropriate schema
+
 resource "aws_security_group" "bastion_sg" {
-  name        = "${var.project_name}-${var.environment}-bastion-sg"
-  description = "Security group for database bastion host"
+  name        = "${var.project_name}-shared-bastion-sg"
+  description = "Security group for shared database bastion host"
   vpc_id      = aws_vpc.main.id
 
   # Allow SSH from anywhere
@@ -22,11 +24,11 @@ resource "aws_security_group" "bastion_sg" {
   }
 
   tags = {
-    Name = "${var.project_name}-${var.environment}-bastion-sg"
+    Name = "${var.project_name}-shared-bastion-sg"
   }
 }
 
-# Update Aurora security group to allow access from bastion
+# Allow bastion to access Aurora
 resource "aws_security_group_rule" "aurora_from_bastion" {
   type                     = "ingress"
   from_port                = 5432
@@ -39,7 +41,7 @@ resource "aws_security_group_rule" "aurora_from_bastion" {
 
 # IAM role for bastion instance
 resource "aws_iam_role" "bastion_role" {
-  name = "${var.project_name}-${var.environment}-bastion-role"
+  name = "${var.project_name}-shared-bastion-role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -55,7 +57,7 @@ resource "aws_iam_role" "bastion_role" {
   })
 
   tags = {
-    Name = "${var.project_name}-${var.environment}-bastion-role"
+    Name = "${var.project_name}-shared-bastion-role"
   }
 }
 
@@ -67,7 +69,7 @@ resource "aws_iam_role_policy_attachment" "bastion_ssm" {
 
 # Instance profile for bastion
 resource "aws_iam_instance_profile" "bastion_profile" {
-  name = "${var.project_name}-${var.environment}-bastion-profile"
+  name = "${var.project_name}-shared-bastion-profile"
   role = aws_iam_role.bastion_role.name
 }
 
@@ -87,7 +89,7 @@ data "aws_ami" "amazon_linux_2023" {
   }
 }
 
-# Database bastion EC2 instance
+# Shared database bastion EC2 instance
 resource "aws_instance" "bastion" {
   ami                    = data.aws_ami.amazon_linux_2023.id
   instance_type          = "t3.micro"
@@ -113,53 +115,10 @@ resource "aws_instance" "bastion" {
   EOF
 
   tags = {
-    Name = "${var.project_name}-${var.environment}-bastion"
+    Name = "${var.project_name}-shared-bastion"
   }
 
   lifecycle {
     ignore_changes = [user_data]
   }
 }
-
-# Note: SSM VPC Endpoints are not needed for bastion in public subnet
-# The bastion will reach SSM through the internet gateway
-# If you add resources in private subnets that need SSM, uncomment these:
-#
-# resource "aws_vpc_endpoint" "ssm" {
-#   vpc_id              = aws_vpc.main.id
-#   service_name        = "com.amazonaws.${var.aws_region}.ssm"
-#   vpc_endpoint_type   = "Interface"
-#   subnet_ids          = aws_subnet.private[*].id
-#   security_group_ids  = [aws_security_group.vpc_endpoint_sg.id]
-#   private_dns_enabled = true
-#
-#   tags = {
-#     Name = "${var.project_name}-ssm-endpoint"
-#   }
-# }
-#
-# resource "aws_vpc_endpoint" "ssmmessages" {
-#   vpc_id              = aws_vpc.main.id
-#   service_name        = "com.amazonaws.${var.aws_region}.ssmmessages"
-#   vpc_endpoint_type   = "Interface"
-#   subnet_ids          = aws_subnet.private[*].id
-#   security_group_ids  = [aws_security_group.vpc_endpoint_sg.id]
-#   private_dns_enabled = true
-#
-#   tags = {
-#     Name = "${var.project_name}-ssmmessages-endpoint"
-#   }
-# }
-#
-# resource "aws_vpc_endpoint" "ec2messages" {
-#   vpc_id              = aws_vpc.main.id
-#   service_name        = "com.amazonaws.${var.aws_region}.ec2messages"
-#   vpc_endpoint_type   = "Interface"
-#   subnet_ids          = aws_subnet.private[*].id
-#   security_group_ids  = [aws_security_group.vpc_endpoint_sg.id]
-#   private_dns_enabled = true
-#
-#   tags = {
-#     Name = "${var.project_name}-ec2messages-endpoint"
-#   }
-# }

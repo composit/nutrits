@@ -1,10 +1,13 @@
+# Shared VPC, Subnets, and VPC Endpoints
+# These are used by all environments
+
 resource "aws_vpc" "main" {
   cidr_block           = var.vpc_cidr
   enable_dns_hostnames = true
   enable_dns_support   = true
 
   tags = {
-    Name = "${var.project_name}-${var.environment}-vpc"
+    Name = "${var.project_name}-shared-vpc"
   }
 }
 
@@ -16,7 +19,7 @@ resource "aws_subnet" "public" {
   map_public_ip_on_launch = true
 
   tags = {
-    Name = "${var.project_name}-${var.environment}-public-subnet-${count.index + 1}"
+    Name = "${var.project_name}-shared-public-subnet-${count.index + 1}"
   }
 }
 
@@ -27,7 +30,7 @@ resource "aws_subnet" "private" {
   availability_zone = var.availability_zones[count.index]
 
   tags = {
-    Name = "${var.project_name}-${var.environment}-private-subnet-${count.index + 1}"
+    Name = "${var.project_name}-shared-private-subnet-${count.index + 1}"
   }
 }
 
@@ -35,11 +38,9 @@ resource "aws_internet_gateway" "main" {
   vpc_id = aws_vpc.main.id
 
   tags = {
-    Name = "${var.project_name}-${var.environment}-igw"
+    Name = "${var.project_name}-shared-igw"
   }
 }
-
-# NAT gateways removed - using VPC endpoints instead
 
 resource "aws_route_table" "public" {
   vpc_id = aws_vpc.main.id
@@ -50,7 +51,7 @@ resource "aws_route_table" "public" {
   }
 
   tags = {
-    Name = "${var.project_name}-${var.environment}-public-rt"
+    Name = "${var.project_name}-shared-public-rt"
   }
 }
 
@@ -58,7 +59,7 @@ resource "aws_route_table" "private" {
   vpc_id = aws_vpc.main.id
 
   tags = {
-    Name = "${var.project_name}-${var.environment}-private-rt"
+    Name = "${var.project_name}-shared-private-rt"
   }
 }
 
@@ -74,9 +75,10 @@ resource "aws_route_table_association" "private" {
   route_table_id = aws_route_table.private.id
 }
 
+# Security group for Lambda functions (used by all environments)
 resource "aws_security_group" "lambda_sg" {
-  name        = "${var.project_name}-${var.environment}-lambda-sg"
-  description = "Security group for Lambda function"
+  name        = "${var.project_name}-shared-lambda-sg"
+  description = "Security group for Lambda functions in all environments"
   vpc_id      = aws_vpc.main.id
 
   egress {
@@ -87,13 +89,14 @@ resource "aws_security_group" "lambda_sg" {
   }
 
   tags = {
-    Name = "${var.project_name}-${var.environment}-lambda-sg"
+    Name = "${var.project_name}-shared-lambda-sg"
   }
 }
 
+# Security group for Aurora (used by all environments)
 resource "aws_security_group" "aurora_sg" {
-  name        = "${var.project_name}-${var.environment}-aurora-sg"
-  description = "Security group for Aurora database"
+  name        = "${var.project_name}-shared-aurora-sg"
+  description = "Security group for shared Aurora database"
   vpc_id      = aws_vpc.main.id
 
   egress {
@@ -104,7 +107,7 @@ resource "aws_security_group" "aurora_sg" {
   }
 
   tags = {
-    Name = "${var.project_name}-${var.environment}-aurora-sg"
+    Name = "${var.project_name}-shared-aurora-sg"
   }
 }
 
@@ -121,7 +124,7 @@ resource "aws_security_group_rule" "aurora_from_lambda" {
 
 # Security group for VPC endpoints
 resource "aws_security_group" "vpc_endpoint_sg" {
-  name        = "${var.project_name}-${var.environment}-vpc-endpoint-sg"
+  name        = "${var.project_name}-shared-vpc-endpoint-sg"
   description = "Security group for VPC endpoints"
   vpc_id      = aws_vpc.main.id
 
@@ -149,7 +152,7 @@ resource "aws_security_group" "vpc_endpoint_sg" {
   }
 
   tags = {
-    Name = "${var.project_name}-${var.environment}-vpc-endpoint-sg"
+    Name = "${var.project_name}-shared-vpc-endpoint-sg"
   }
 }
 
@@ -163,7 +166,7 @@ resource "aws_vpc_endpoint" "bedrock_runtime" {
   private_dns_enabled = true
 
   tags = {
-    Name = "${var.project_name}-${var.environment}-bedrock-runtime-endpoint"
+    Name = "${var.project_name}-shared-bedrock-runtime-endpoint"
   }
 }
 
@@ -177,7 +180,7 @@ resource "aws_vpc_endpoint" "bedrock_agent_runtime" {
   private_dns_enabled = true
 
   tags = {
-    Name = "${var.project_name}-${var.environment}-bedrock-agent-runtime-endpoint"
+    Name = "${var.project_name}-shared-bedrock-agent-runtime-endpoint"
   }
 }
 
@@ -191,7 +194,7 @@ resource "aws_vpc_endpoint" "secretsmanager" {
   private_dns_enabled = true
 
   tags = {
-    Name = "${var.project_name}-${var.environment}-secretsmanager-endpoint"
+    Name = "${var.project_name}-shared-secretsmanager-endpoint"
   }
 }
 
@@ -203,6 +206,6 @@ resource "aws_vpc_endpoint" "dynamodb" {
   route_table_ids   = [aws_route_table.private.id]
 
   tags = {
-    Name = "${var.project_name}-${var.environment}-dynamodb-endpoint"
+    Name = "${var.project_name}-shared-dynamodb-endpoint"
   }
 }

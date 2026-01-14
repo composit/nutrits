@@ -1,5 +1,12 @@
+# Shared Aurora Serverless v2 PostgreSQL Cluster
+# Environments are isolated using different database schemas
+
 resource "aws_secretsmanager_secret" "db_password" {
-  name = "${var.project_name}-db-password-${random_string.suffix.result}"
+  name = "${var.project_name}-shared-db-password-${random_string.suffix.result}"
+
+  tags = {
+    Name = "${var.project_name}-shared-db-password"
+  }
 }
 
 resource "aws_secretsmanager_secret_version" "db_password" {
@@ -15,16 +22,16 @@ resource "aws_secretsmanager_secret_version" "db_password" {
 }
 
 resource "aws_db_subnet_group" "aurora_subnet_group" {
-  name       = "${var.project_name}-aurora-subnet-group"
+  name       = "${var.project_name}-shared-aurora-subnet-group"
   subnet_ids = aws_subnet.private[*].id
 
   tags = {
-    Name = "${var.project_name} Aurora DB subnet group"
+    Name = "${var.project_name} Shared Aurora DB subnet group"
   }
 }
 
 resource "aws_rds_cluster" "aurora_cluster" {
-  cluster_identifier      = "${var.project_name}-aurora-cluster"
+  cluster_identifier      = "${var.project_name}-shared-aurora-cluster"
   engine                  = "aurora-postgresql"
   engine_mode             = "provisioned"
   engine_version          = "15"
@@ -33,7 +40,7 @@ resource "aws_rds_cluster" "aurora_cluster" {
   master_password         = var.db_password
   db_subnet_group_name    = aws_db_subnet_group.aurora_subnet_group.name
   vpc_security_group_ids  = [aws_security_group.aurora_sg.id]
-  
+
   backup_retention_period = 7
   preferred_backup_window = "07:00-09:00"
   skip_final_snapshot     = var.skip_final_snapshot
@@ -45,19 +52,19 @@ resource "aws_rds_cluster" "aurora_cluster" {
   }
 
   tags = {
-    Name = "${var.project_name} Aurora Cluster"
+    Name = "${var.project_name} Shared Aurora Cluster"
   }
 }
 
 resource "aws_rds_cluster_instance" "aurora_instance" {
-  identifier         = "${var.project_name}-aurora-instance-1"
+  identifier         = "${var.project_name}-shared-aurora-instance-1"
   cluster_identifier = aws_rds_cluster.aurora_cluster.id
   instance_class     = "db.serverless"
   engine             = aws_rds_cluster.aurora_cluster.engine
   engine_version     = aws_rds_cluster.aurora_cluster.engine_version
 
   tags = {
-    Name = "${var.project_name} Aurora Instance 1"
+    Name = "${var.project_name} Shared Aurora Instance 1"
   }
 }
 

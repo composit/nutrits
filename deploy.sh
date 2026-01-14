@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 
-# Consolidated deploy script for NutriTS
+# Consolidated deploy script for NutriTS (Modular Architecture)
 # Uses git tags to track deployments and detect changes
-# Supports multiple environments (prod, staging)
+# Supports: shared infrastructure, prod, staging environments
 
 set -e
 
@@ -16,24 +16,28 @@ NC='\033[0m' # No Color
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-# Environment selection (default to prod for backward compatibility)
-ENVIRONMENT="${1:-prod}"
+# Target selection (default to prod for backward compatibility)
+TARGET="${1:-prod}"
 
-if [[ "$ENVIRONMENT" != "prod" && "$ENVIRONMENT" != "staging" ]]; then
-    echo -e "${RED}Error: Invalid environment '$ENVIRONMENT'${NC}"
-    echo "Usage: $0 [prod|staging]"
+if [[ "$TARGET" != "shared" && "$TARGET" != "prod" && "$TARGET" != "staging" && "$TARGET" != "bootstrap" ]]; then
+    echo -e "${RED}Error: Invalid target '$TARGET'${NC}"
+    echo "Usage: $0 [shared|prod|staging|bootstrap]"
+    echo ""
+    echo "Targets:"
+    echo "  bootstrap  - Create S3 bucket and DynamoDB table for Terraform state (one-time)"
+    echo "  shared     - Deploy shared infrastructure (VPC, Aurora, bastion)"
+    echo "  prod       - Deploy production environment"
+    echo "  staging    - Deploy staging environment"
     exit 1
 fi
 
-echo -e "${BLUE}Environment: ${GREEN}$ENVIRONMENT${NC}"
+echo -e "${BLUE}Target: ${GREEN}$TARGET${NC}"
 echo ""
 
-# Git tag names for tracking deployments (environment-specific)
-# 4-component approach: Lambdas, Terraform, UI, Migrations
-LAMBDA_TAG="deployed-lambdas-${ENVIRONMENT}"
-TERRAFORM_TAG="deployed-terraform-${ENVIRONMENT}"
-UI_TAG="deployed-ui-${ENVIRONMENT}"
-MIGRATIONS_TAG="deployed-migrations-${ENVIRONMENT}"
+# Git tag names for tracking deployments
+LAMBDA_TAG="deployed-lambdas-${TARGET}"
+TERRAFORM_TAG="deployed-terraform-${TARGET}"
+UI_TAG="deployed-ui-${TARGET}"
 
 # Pass paths for secrets (shared across environments)
 DB_PASS_PATH="aws/nutrits/db-password"
@@ -43,13 +47,23 @@ GRAFANA_LOKI_USERNAME_PATH="grafana/nutrits/loki/username"
 GRAFANA_LOKI_API_KEY_PATH="grafana/nutrits/loki/api-key"
 
 # Environment-specific secret paths
-if [ "$ENVIRONMENT" == "staging" ]; then
-    JWT_SECRET_PATH="nutrits/staging/jwt-secret"
-    INVITE_CODE_PATH="nutrits/staging/invite-code"
-else
-    JWT_SECRET_PATH="nutrits/prod/jwt-secret"
-    INVITE_CODE_PATH="nutrits/prod/invite-code"
-fi
+get_jwt_secret_path() {
+    local env="$1"
+    if [ "$env" == "staging" ]; then
+        echo "nutrits/staging/jwt-secret"
+    else
+        echo "nutrits/prod/jwt-secret"
+    fi
+}
+
+get_invite_code_path() {
+    local env="$1"
+    if [ "$env" == "staging" ]; then
+        echo "nutrits/staging/invite-code"
+    else
+        echo "nutrits/prod/invite-code"
+    fi
+}
 
 # --- Helper Functions ---
 
@@ -83,16 +97,33 @@ check_prerequisites() {
     fi
 }
 
-load_secrets() {
-    echo -e "${YELLOW}Loading secrets from pass for $ENVIRONMENT...${NC}"
+load_shared_secrets() {
+    echo -e "${YELLOW}Loading shared secrets from pass...${NC}"
 
     export TF_VAR_db_password=$(pass show "$DB_PASS_PATH")
-    export TF_VAR_jwt_secret=$(pass show "$JWT_SECRET_PATH")
+
+    local missing=""
+    [ -z "$TF_VAR_db_password" ] && missing="$missing db_password"
+
+    if [ -n "$missing" ]; then
+        echo -e "${RED}Error: Could not retrieve secrets from pass:${missing}${NC}"
+        exit 1
+    fi
+
+    echo -e "${GREEN}Shared secrets loaded successfully${NC}"
+}
+
+load_environment_secrets() {
+    local env="$1"
+    echo -e "${YELLOW}Loading secrets from pass for $env...${NC}"
+
+    export TF_VAR_db_password=$(pass show "$DB_PASS_PATH")
+    export TF_VAR_jwt_secret=$(pass show "$(get_jwt_secret_path $env)")
     export TF_VAR_usda_api_key=$(pass show "$USDA_API_KEY_PATH")
     export TF_VAR_grafana_loki_url=$(pass show "$GRAFANA_LOKI_URL_PATH")
     export TF_VAR_grafana_loki_username=$(pass show "$GRAFANA_LOKI_USERNAME_PATH")
     export TF_VAR_grafana_loki_api_key=$(pass show "$GRAFANA_LOKI_API_KEY_PATH")
-    export TF_VAR_invite_code=$(pass show "$INVITE_CODE_PATH")
+    export TF_VAR_invite_code=$(pass show "$(get_invite_code_path $env)")
 
     local missing=""
     [ -z "$TF_VAR_db_password" ] && missing="$missing db_password"
@@ -111,22 +142,19 @@ load_secrets() {
     echo -e "${GREEN}Secrets loaded successfully${NC}"
 }
 
-# Check if there are changes between a tag and HEAD for given paths
 has_changes() {
     local tag="$1"
     shift
     local paths=("$@")
 
-    # If tag doesn't exist, there are changes
     if ! git rev-parse "$tag" &> /dev/null; then
         return 0
     fi
 
-    # Check if any files changed in the specified paths
     if git diff --quiet "$tag"..HEAD -- "${paths[@]}" 2>/dev/null; then
-        return 1  # No changes
+        return 1
     else
-        return 0  # Has changes
+        return 0
     fi
 }
 
@@ -149,7 +177,7 @@ update_tag() {
     echo -e "${GREEN}Updated deployment tag: $tag${NC}"
 }
 
-# --- Infrastructure Deployment ---
+# --- Build Functions ---
 
 build_lambda_functions() {
     echo -e "${YELLOW}Building main Lambda function...${NC}"
@@ -183,34 +211,90 @@ build_lambda_functions() {
     echo -e "${GREEN}USDA MCP Lambda built${NC}"
 }
 
-# Full deployment: rebuild all Lambdas + Terraform apply
-deploy_lambdas_and_terraform() {
-    print_header "Deploying Lambdas + Terraform - $ENVIRONMENT"
+# --- Deployment Functions ---
 
-    load_secrets
+deploy_bootstrap() {
+    print_header "Deploying Backend Bootstrap (S3 + DynamoDB)"
+
+    cd "$SCRIPT_DIR/tf/backend-bootstrap"
+
+    echo -e "${YELLOW}Initializing Terraform...${NC}"
+    aws-vault exec admin -- terraform init
+
+    echo -e "${YELLOW}Planning deployment...${NC}"
+    aws-vault exec admin -- terraform plan
+
+    echo ""
+    read -p "Do you want to apply these changes? (yes/no): " confirm
+
+    if [ "$confirm" == "yes" ]; then
+        aws-vault exec admin -- terraform apply -auto-approve
+        echo -e "${GREEN}Backend bootstrap completed${NC}"
+        echo ""
+        echo -e "${YELLOW}Next steps:${NC}"
+        echo "  1. Run: $0 shared"
+        echo "  2. Run: $0 prod"
+        echo "  3. Run: $0 staging"
+    else
+        echo -e "${YELLOW}Deployment cancelled${NC}"
+    fi
+
+    cd "$SCRIPT_DIR"
+}
+
+deploy_shared() {
+    print_header "Deploying Shared Infrastructure"
+
+    load_shared_secrets
+
+    cd "$SCRIPT_DIR/tf/shared"
+
+    echo -e "${YELLOW}Initializing Terraform...${NC}"
+    aws-vault exec admin -- terraform init
+
+    echo -e "${YELLOW}Planning deployment...${NC}"
+    aws-vault exec admin -- terraform plan
+
+    echo ""
+    read -p "Do you want to apply these changes? (yes/no): " confirm
+
+    if [ "$confirm" == "yes" ]; then
+        aws-vault exec admin -- terraform apply -auto-approve
+        cd "$SCRIPT_DIR"
+        update_tag "deployed-terraform-shared"
+        echo -e "${GREEN}Shared infrastructure deployment completed${NC}"
+        return 0
+    else
+        echo -e "${YELLOW}Deployment cancelled${NC}"
+        cd "$SCRIPT_DIR"
+        return 1
+    fi
+}
+
+deploy_environment() {
+    local env="$1"
+    print_header "Deploying $env Environment"
+
+    load_environment_secrets "$env"
     build_lambda_functions
 
-    cd "$SCRIPT_DIR/tf"
+    cd "$SCRIPT_DIR/tf/environments/$env"
 
     echo -e "${YELLOW}Initializing Terraform...${NC}"
     aws-vault exec admin -- terraform init
 
-    echo -e "${YELLOW}Selecting/creating workspace: $ENVIRONMENT${NC}"
-    aws-vault exec admin -- terraform workspace select "$ENVIRONMENT" 2>/dev/null || \
-        aws-vault exec admin -- terraform workspace new "$ENVIRONMENT"
-
-    echo -e "${YELLOW}Planning deployment with ${ENVIRONMENT}.tfvars...${NC}"
-    aws-vault exec admin -- terraform plan -var-file="${ENVIRONMENT}.tfvars"
+    echo -e "${YELLOW}Planning deployment...${NC}"
+    aws-vault exec admin -- terraform plan
 
     echo ""
     read -p "Do you want to apply these changes? (yes/no): " confirm
 
     if [ "$confirm" == "yes" ]; then
-        aws-vault exec admin -- terraform apply -var-file="${ENVIRONMENT}.tfvars" -auto-approve
+        aws-vault exec admin -- terraform apply -auto-approve
         cd "$SCRIPT_DIR"
-        update_tag "$LAMBDA_TAG"
-        update_tag "$TERRAFORM_TAG"
-        echo -e "${GREEN}Lambdas + Terraform deployment completed for $ENVIRONMENT${NC}"
+        update_tag "deployed-lambdas-$env"
+        update_tag "deployed-terraform-$env"
+        echo -e "${GREEN}$env environment deployment completed${NC}"
         return 0
     else
         echo -e "${YELLOW}Deployment cancelled${NC}"
@@ -219,36 +303,30 @@ deploy_lambdas_and_terraform() {
     fi
 }
 
-# Fast deployment: skip Lambda builds, only Terraform apply
-# Use when only .tf files changed (IAM, API Gateway config, etc.)
-deploy_terraform_only() {
-    print_header "Deploying Terraform Only (No Lambda Rebuild) - $ENVIRONMENT"
+deploy_environment_terraform_only() {
+    local env="$1"
+    print_header "Deploying $env Environment (Terraform Only)"
 
     echo -e "${GREEN}Skipping Lambda builds - only Terraform files changed${NC}"
-    echo ""
 
-    load_secrets
+    load_environment_secrets "$env"
 
-    cd "$SCRIPT_DIR/tf"
+    cd "$SCRIPT_DIR/tf/environments/$env"
 
     echo -e "${YELLOW}Initializing Terraform...${NC}"
     aws-vault exec admin -- terraform init
 
-    echo -e "${YELLOW}Selecting/creating workspace: $ENVIRONMENT${NC}"
-    aws-vault exec admin -- terraform workspace select "$ENVIRONMENT" 2>/dev/null || \
-        aws-vault exec admin -- terraform workspace new "$ENVIRONMENT"
-
-    echo -e "${YELLOW}Planning deployment with ${ENVIRONMENT}.tfvars...${NC}"
-    aws-vault exec admin -- terraform plan -var-file="${ENVIRONMENT}.tfvars"
+    echo -e "${YELLOW}Planning deployment...${NC}"
+    aws-vault exec admin -- terraform plan
 
     echo ""
     read -p "Do you want to apply these changes? (yes/no): " confirm
 
     if [ "$confirm" == "yes" ]; then
-        aws-vault exec admin -- terraform apply -var-file="${ENVIRONMENT}.tfvars" -auto-approve
+        aws-vault exec admin -- terraform apply -auto-approve
         cd "$SCRIPT_DIR"
-        update_tag "$TERRAFORM_TAG"
-        echo -e "${GREEN}Terraform deployment completed for $ENVIRONMENT (Lambdas unchanged)${NC}"
+        update_tag "deployed-terraform-$env"
+        echo -e "${GREEN}$env environment Terraform deployment completed${NC}"
         return 0
     else
         echo -e "${YELLOW}Deployment cancelled${NC}"
@@ -257,46 +335,26 @@ deploy_terraform_only() {
     fi
 }
 
-# --- UI Deployment ---
-
 deploy_ui() {
-    print_header "Deploying UI - $ENVIRONMENT"
+    local env="$1"
+    print_header "Deploying UI - $env"
 
-    cd "$SCRIPT_DIR/tf"
+    cd "$SCRIPT_DIR/tf/environments/$env"
 
-    # Initialize and select the correct workspace
-    echo -e "${YELLOW}Initializing Terraform and selecting workspace...${NC}"
+    echo -e "${YELLOW}Initializing Terraform...${NC}"
     if ! aws-vault exec admin -- terraform init -input=false > /dev/null 2>&1; then
         echo -e "${RED}Error: Terraform init failed${NC}"
-        aws-vault exec admin -- terraform init -input=false
-        exit 1
-    fi
-
-    if ! aws-vault exec admin -- terraform workspace select "$ENVIRONMENT" 2>/dev/null; then
-        echo -e "${RED}Error: Workspace '$ENVIRONMENT' not found. Deploy infrastructure first.${NC}"
         exit 1
     fi
 
     echo -e "${YELLOW}Reading Terraform outputs...${NC}"
-    S3_BUCKET=$(aws-vault exec admin -- terraform output -raw s3_bucket_name 2>&1) || {
-        echo -e "${RED}Error getting s3_bucket_name: $S3_BUCKET${NC}"
-        S3_BUCKET=""
-    }
-    CLOUDFRONT_ID=$(aws-vault exec admin -- terraform output -raw cloudfront_distribution_id 2>&1) || {
-        echo -e "${RED}Error getting cloudfront_distribution_id: $CLOUDFRONT_ID${NC}"
-        CLOUDFRONT_ID=""
-    }
-    API_URL=$(aws-vault exec admin -- terraform output -raw api_gateway_url 2>&1) || {
-        echo -e "${RED}Error getting api_gateway_url: $API_URL${NC}"
-        API_URL=""
-    }
+    S3_BUCKET=$(aws-vault exec admin -- terraform output -raw s3_bucket_name 2>&1) || S3_BUCKET=""
+    CLOUDFRONT_ID=$(aws-vault exec admin -- terraform output -raw cloudfront_distribution_id 2>&1) || CLOUDFRONT_ID=""
+    API_URL=$(aws-vault exec admin -- terraform output -raw api_gateway_url 2>&1) || API_URL=""
 
     if [ -z "$S3_BUCKET" ] || [ -z "$CLOUDFRONT_ID" ] || [ -z "$API_URL" ]; then
         echo -e "${RED}Error: Could not get deployment info from Terraform outputs${NC}"
-        echo "S3_BUCKET=$S3_BUCKET"
-        echo "CLOUDFRONT_ID=$CLOUDFRONT_ID"
-        echo "API_URL=$API_URL"
-        echo "Make sure infrastructure is deployed first"
+        echo "Make sure infrastructure is deployed first: $0 $env"
         exit 1
     fi
 
@@ -331,9 +389,9 @@ deploy_ui() {
         --output text)
 
     cd "$SCRIPT_DIR"
-    update_tag "$UI_TAG"
+    update_tag "deployed-ui-$env"
 
-    WEBSITE_URL=$(cd tf && aws-vault exec admin -- terraform output -raw website_url 2>/dev/null || echo "https://$CLOUDFRONT_ID.cloudfront.net")
+    WEBSITE_URL=$(cd tf/environments/$env && aws-vault exec admin -- terraform output -raw website_url 2>/dev/null || echo "https://$CLOUDFRONT_ID.cloudfront.net")
 
     echo ""
     echo -e "${GREEN}UI deployment completed${NC}"
@@ -344,250 +402,85 @@ deploy_ui() {
 
 # --- Main ---
 
-print_header "NutriTS Deployment - $ENVIRONMENT"
+print_header "NutriTS Deployment (Modular) - $TARGET"
 
 check_prerequisites
 
-# Paths to check for changes (4-component approach)
-# Lambda code: server/ (excluding migrations) and loki_forwarder.go
-LAMBDA_PATHS=("server/" "tf/loki_forwarder.go" ":!server/migrations/")
-# Terraform: all .tf files
-TERRAFORM_PATHS=("tf/*.tf")
-# UI: frontend code
-UI_PATHS=("ui/")
-# Migrations: SQL migration files
-MIGRATIONS_PATHS=("server/migrations/")
+case $TARGET in
+    bootstrap)
+        deploy_bootstrap
+        ;;
+    shared)
+        deploy_shared
+        ;;
+    prod|staging)
+        # Paths to check for changes
+        LAMBDA_PATHS=("server/" "tf/loki_forwarder.go")
+        TERRAFORM_PATHS=("tf/modules/" "tf/environments/$TARGET/" "tf/shared/")
+        UI_PATHS=("ui/")
 
-# Detect what has changed
-lambdas_changed=false
-terraform_changed=false
-ui_changed=false
-migrations_changed=false
+        # Detect changes
+        lambdas_changed=false
+        terraform_changed=false
+        ui_changed=false
 
-if has_changes "$LAMBDA_TAG" "${LAMBDA_PATHS[@]}"; then
-    lambdas_changed=true
-fi
+        if has_changes "$LAMBDA_TAG" "${LAMBDA_PATHS[@]}"; then
+            lambdas_changed=true
+        fi
 
-if has_changes "$TERRAFORM_TAG" "${TERRAFORM_PATHS[@]}"; then
-    terraform_changed=true
-fi
+        if has_changes "$TERRAFORM_TAG" "${TERRAFORM_PATHS[@]}"; then
+            terraform_changed=true
+        fi
 
-if has_changes "$UI_TAG" "${UI_PATHS[@]}"; then
-    ui_changed=true
-fi
+        if has_changes "$UI_TAG" "${UI_PATHS[@]}"; then
+            ui_changed=true
+        fi
 
-if has_changes "$MIGRATIONS_TAG" "${MIGRATIONS_PATHS[@]}"; then
-    migrations_changed=true
-fi
+        # Show status
+        echo -e "${BLUE}Deployment Status for $TARGET:${NC}"
+        echo ""
 
-# Show status
-echo -e "${BLUE}Deployment Status:${NC}"
-echo ""
+        if $lambdas_changed; then
+            echo -e "  Lambdas: ${YELLOW}Changes detected${NC}"
+        else
+            echo -e "  Lambdas: ${GREEN}No changes${NC}"
+        fi
 
-if $migrations_changed; then
-    echo -e "  Migrations: ${RED}PENDING - Run before deploying!${NC}"
-    show_changes "$MIGRATIONS_TAG" "${MIGRATIONS_PATHS[@]}"
-else
-    echo -e "  Migrations: ${GREEN}No changes${NC}"
-fi
+        if $terraform_changed; then
+            echo -e "  Terraform: ${YELLOW}Changes detected${NC}"
+        else
+            echo -e "  Terraform: ${GREEN}No changes${NC}"
+        fi
 
-echo ""
+        if $ui_changed; then
+            echo -e "  UI: ${YELLOW}Changes detected${NC}"
+        else
+            echo -e "  UI: ${GREEN}No changes${NC}"
+        fi
 
-if $lambdas_changed; then
-    echo -e "  Lambdas: ${YELLOW}Changes detected${NC}"
-    show_changes "$LAMBDA_TAG" "${LAMBDA_PATHS[@]}"
-else
-    echo -e "  Lambdas: ${GREEN}No changes${NC}"
-fi
+        echo ""
 
-echo ""
+        # Prompt for action
+        echo "What would you like to deploy?"
+        echo ""
+        echo "  1) Full deployment (Lambdas + Terraform)"
+        echo "  2) Terraform only (skip Lambda rebuild)"
+        echo "  3) UI only"
+        echo "  4) Everything (Lambdas + Terraform + UI)"
+        echo "  5) Exit"
+        echo ""
+        read -p "Select option [1-5]: " choice
 
-if $terraform_changed; then
-    echo -e "  Terraform: ${YELLOW}Changes detected${NC}"
-    show_changes "$TERRAFORM_TAG" "${TERRAFORM_PATHS[@]}"
-else
-    echo -e "  Terraform: ${GREEN}No changes${NC}"
-fi
-
-echo ""
-
-if $ui_changed; then
-    echo -e "  UI: ${YELLOW}Changes detected${NC}"
-    show_changes "$UI_TAG" "${UI_PATHS[@]}"
-else
-    echo -e "  UI: ${GREEN}No changes${NC}"
-fi
-
-echo ""
-
-# Warn about pending migrations
-if $migrations_changed; then
-    echo -e "${RED}════════════════════════════════════════════════════════════════${NC}"
-    echo -e "${RED}  WARNING: Database migrations need to be applied!${NC}"
-    echo -e "${RED}════════════════════════════════════════════════════════════════${NC}"
-    echo ""
-    echo -e "  Run migrations via bastion before deploying new code:"
-    echo ""
-    echo -e "    ${YELLOW}# 1. SSH to bastion with port forwarding${NC}"
-    echo -e "    ssh -i ~/.ssh/nutrits-bastion.pem -L 5432:<aurora-endpoint>:5432 ec2-user@<bastion-ip>"
-    echo ""
-    echo -e "    ${YELLOW}# 2. In another terminal, run migrations${NC}"
-    echo -e "    cd server && ./migrate -host localhost -sslmode require \\"
-    echo -e "        -user <db-user> -password <db-pass> -dbname nutrits"
-    echo ""
-    echo -e "  After migrations complete successfully, mark them as deployed:"
-    echo -e "    ${YELLOW}make migrate-mark-deployed ENV=$ENVIRONMENT${NC}"
-    echo ""
-    read -p "Continue with deployment anyway? (yes/no): " confirm
-    if [ "$confirm" != "yes" ]; then
-        echo -e "${YELLOW}Deployment cancelled. Run migrations first.${NC}"
-        exit 0
-    fi
-    echo ""
-fi
-
-# If nothing changed, offer to deploy anyway
-if ! $lambdas_changed && ! $terraform_changed && ! $ui_changed; then
-    echo -e "${GREEN}No changes detected since last deployment.${NC}"
-    echo ""
-    echo "Options:"
-    echo "  1) Deploy Lambdas + Terraform"
-    echo "  2) Deploy Terraform only (no Lambda rebuild)"
-    echo "  3) Deploy UI only"
-    echo "  4) Deploy everything"
-    echo "  5) Exit"
-    echo ""
-    read -p "Select option [1-5]: " choice
-
-    case $choice in
-        1) deploy_lambdas_and_terraform ;;
-        2) deploy_terraform_only ;;
-        3) deploy_ui ;;
-        4) deploy_lambdas_and_terraform && deploy_ui ;;
-        5) echo "Exiting."; exit 0 ;;
-        *) echo "Invalid option. Exiting."; exit 1 ;;
-    esac
-    exit 0
-fi
-
-# Smart deployment based on what changed
-echo "What would you like to deploy?"
-echo ""
-
-# Determine deployment options based on what changed
-if $lambdas_changed && $terraform_changed && $ui_changed; then
-    # All three components changed
-    echo "  1) Lambdas + Terraform only"
-    echo "  2) UI only"
-    echo "  3) Everything (Lambdas + Terraform, then UI)"
-    echo "  4) Exit"
-    echo ""
-    read -p "Select option [1-4]: " choice
-
-    case $choice in
-        1) deploy_lambdas_and_terraform ;;
-        2) deploy_ui ;;
-        3) deploy_lambdas_and_terraform && deploy_ui ;;
-        4) echo "Exiting."; exit 0 ;;
-        *) echo "Invalid option. Exiting."; exit 1 ;;
-    esac
-elif $lambdas_changed && $terraform_changed; then
-    # Lambdas and Terraform changed (but not UI)
-    echo "  1) Deploy Lambdas + Terraform"
-    echo "  2) Also deploy UI"
-    echo "  3) Exit"
-    echo ""
-    read -p "Select option [1-3]: " choice
-
-    case $choice in
-        1) deploy_lambdas_and_terraform ;;
-        2) deploy_lambdas_and_terraform && deploy_ui ;;
-        3) echo "Exiting."; exit 0 ;;
-        *) echo "Invalid option. Exiting."; exit 1 ;;
-    esac
-elif $lambdas_changed && $ui_changed; then
-    # Lambdas and UI changed (but not Terraform-only)
-    echo "  1) Deploy Lambdas + Terraform"
-    echo "  2) Deploy UI only"
-    echo "  3) Deploy both"
-    echo "  4) Exit"
-    echo ""
-    read -p "Select option [1-4]: " choice
-
-    case $choice in
-        1) deploy_lambdas_and_terraform ;;
-        2) deploy_ui ;;
-        3) deploy_lambdas_and_terraform && deploy_ui ;;
-        4) echo "Exiting."; exit 0 ;;
-        *) echo "Invalid option. Exiting."; exit 1 ;;
-    esac
-elif $terraform_changed && $ui_changed; then
-    # Terraform and UI changed (but not Lambda code)
-    echo -e "${GREEN}Smart detection: Only Terraform files changed, skipping Lambda rebuild${NC}"
-    echo ""
-    echo "  1) Deploy Terraform only (fast)"
-    echo "  2) Deploy UI only"
-    echo "  3) Deploy both (Terraform, then UI)"
-    echo "  4) Force full Lambda rebuild + Terraform"
-    echo "  5) Exit"
-    echo ""
-    read -p "Select option [1-5]: " choice
-
-    case $choice in
-        1) deploy_terraform_only ;;
-        2) deploy_ui ;;
-        3) deploy_terraform_only && deploy_ui ;;
-        4) deploy_lambdas_and_terraform && deploy_ui ;;
-        5) echo "Exiting."; exit 0 ;;
-        *) echo "Invalid option. Exiting."; exit 1 ;;
-    esac
-elif $lambdas_changed; then
-    # Only Lambda code changed
-    echo "  1) Deploy Lambdas + Terraform"
-    echo "  2) Also deploy UI"
-    echo "  3) Exit"
-    echo ""
-    read -p "Select option [1-3]: " choice
-
-    case $choice in
-        1) deploy_lambdas_and_terraform ;;
-        2) deploy_lambdas_and_terraform && deploy_ui ;;
-        3) echo "Exiting."; exit 0 ;;
-        *) echo "Invalid option. Exiting."; exit 1 ;;
-    esac
-elif $terraform_changed; then
-    # Only Terraform files changed (no Lambda code changes)
-    echo -e "${GREEN}Smart detection: Only Terraform files changed, skipping Lambda rebuild${NC}"
-    echo ""
-    echo "  1) Deploy Terraform only (fast)"
-    echo "  2) Force full Lambda rebuild + Terraform"
-    echo "  3) Also deploy UI"
-    echo "  4) Exit"
-    echo ""
-    read -p "Select option [1-4]: " choice
-
-    case $choice in
-        1) deploy_terraform_only ;;
-        2) deploy_lambdas_and_terraform ;;
-        3) deploy_terraform_only && deploy_ui ;;
-        4) echo "Exiting."; exit 0 ;;
-        *) echo "Invalid option. Exiting."; exit 1 ;;
-    esac
-elif $ui_changed; then
-    # Only UI changed
-    echo "  1) Deploy UI"
-    echo "  2) Also deploy Lambdas + Terraform"
-    echo "  3) Exit"
-    echo ""
-    read -p "Select option [1-3]: " choice
-
-    case $choice in
-        1) deploy_ui ;;
-        2) deploy_lambdas_and_terraform && deploy_ui ;;
-        3) echo "Exiting."; exit 0 ;;
-        *) echo "Invalid option. Exiting."; exit 1 ;;
-    esac
-fi
+        case $choice in
+            1) deploy_environment "$TARGET" ;;
+            2) deploy_environment_terraform_only "$TARGET" ;;
+            3) deploy_ui "$TARGET" ;;
+            4) deploy_environment "$TARGET" && deploy_ui "$TARGET" ;;
+            5) echo "Exiting."; exit 0 ;;
+            *) echo "Invalid option. Exiting."; exit 1 ;;
+        esac
+        ;;
+esac
 
 echo ""
 echo -e "${GREEN}Deployment complete!${NC}"
