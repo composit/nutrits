@@ -10,8 +10,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 
-	_ "github.com/lib/pq"
+	"github.com/lib/pq"
+	"golang.org/x/term"
 )
 
 func main() {
@@ -22,6 +24,7 @@ func main() {
 		dbUser        string
 		dbPassword    string
 		dbName        string
+		dbSchema      string
 		dbSSLMode     string
 		dryRun        bool
 	)
@@ -30,11 +33,22 @@ func main() {
 	flag.StringVar(&dbHost, "host", envOrDefault("DB_HOST", "localhost"), "Database host")
 	flag.StringVar(&dbPort, "port", envOrDefault("DB_PORT", "5432"), "Database port")
 	flag.StringVar(&dbUser, "user", envOrDefault("DB_USER", "nutrits_user"), "Database user")
-	flag.StringVar(&dbPassword, "password", envOrDefault("DB_PASSWORD", "nutrits_password"), "Database password")
+	flag.StringVar(&dbPassword, "password", os.Getenv("DB_PASSWORD"), "Database password")
 	flag.StringVar(&dbName, "dbname", envOrDefault("DB_NAME", "nutrits"), "Database name")
+	flag.StringVar(&dbSchema, "schema", envOrDefault("DB_SCHEMA", "public"), "Database schema")
 	flag.StringVar(&dbSSLMode, "sslmode", envOrDefault("DB_SSLMODE", "disable"), "SSL mode (disable, require)")
 	flag.BoolVar(&dryRun, "dry-run", false, "Show pending migrations without applying")
 	flag.Parse()
+
+	if dbPassword == "" {
+		fmt.Print("Database password: ")
+		passwordBytes, err := term.ReadPassword(int(syscall.Stdin))
+		fmt.Println()
+		if err != nil {
+			log.Fatalf("Failed to read password: %v", err)
+		}
+		dbPassword = string(passwordBytes)
+	}
 
 	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s",
 		dbHost, dbPort, dbUser, dbPassword, dbName, dbSSLMode)
@@ -50,6 +64,12 @@ func main() {
 	}
 
 	log.Printf("Connected to database %s@%s:%s", dbName, dbHost, dbPort)
+
+	if err := setupSchema(db, dbSchema); err != nil {
+		log.Fatalf("Failed to setup schema %s: %v", dbSchema, err)
+	}
+
+	log.Printf("Using schema: %s", dbSchema)
 
 	if err := ensureMigrationsTable(db); err != nil {
 		log.Fatalf("Failed to create migrations table: %v", err)
@@ -105,6 +125,20 @@ func envOrDefault(key, defaultVal string) string {
 		return val
 	}
 	return defaultVal
+}
+
+func setupSchema(db *sql.DB, schema string) error {
+	quotedSchema := pq.QuoteIdentifier(schema)
+
+	if _, err := db.Exec(fmt.Sprintf("CREATE SCHEMA IF NOT EXISTS %s", quotedSchema)); err != nil {
+		return fmt.Errorf("creating schema: %w", err)
+	}
+
+	if _, err := db.Exec(fmt.Sprintf("SET search_path TO %s", quotedSchema)); err != nil {
+		return fmt.Errorf("setting search_path: %w", err)
+	}
+
+	return nil
 }
 
 func ensureMigrationsTable(db *sql.DB) error {
