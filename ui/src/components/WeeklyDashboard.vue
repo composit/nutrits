@@ -119,6 +119,16 @@ export default {
   setup(props) {
     const selectedDay = ref(null)
 
+    // Helper to get local date string (YYYY-MM-DD) without UTC conversion
+    // This ensures meals are grouped by the user's local calendar day, not UTC
+    const getLocalDateString = (date) => {
+      const d = new Date(date)
+      const year = d.getFullYear()
+      const month = String(d.getMonth() + 1).padStart(2, '0')
+      const day = String(d.getDate()).padStart(2, '0')
+      return `${year}-${month}-${day}`
+    }
+
     // Generate last 7 days
     const getLast7Days = () => {
       const days = []
@@ -128,7 +138,7 @@ export default {
         const date = new Date(today)
         date.setDate(today.getDate() - i)
         
-        const dateString = date.toISOString().split('T')[0]
+        const dateString = getLocalDateString(date)
         
         days.push({
           date: dateString,
@@ -171,7 +181,7 @@ export default {
       
       // Group meals by day
       props.meals.forEach(meal => {
-        const mealDate = new Date(meal.eaten_at).toISOString().split('T')[0]
+        const mealDate = getLocalDateString(meal.eaten_at)
         const day = days.find(d => d.date === mealDate)
         
         if (day) {
