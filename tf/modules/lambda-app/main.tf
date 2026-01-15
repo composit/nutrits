@@ -1008,6 +1008,14 @@ resource "aws_api_gateway_deployment" "nutrits_deployment" {
     aws_api_gateway_integration.job_integration,
     aws_api_gateway_integration.user_goals_get_integration,
     aws_api_gateway_integration.user_goals_put_integration,
+    # OPTIONS integrations for CORS
+    aws_api_gateway_integration.analyze_meal_options_integration,
+    aws_api_gateway_integration.meals_options_integration,
+    aws_api_gateway_integration.register_options_integration,
+    aws_api_gateway_integration.login_options_integration,
+    aws_api_gateway_integration.chat_meals_options_integration,
+    aws_api_gateway_integration.job_options_integration,
+    aws_api_gateway_integration.user_goals_options_integration,
   ]
 
   rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
@@ -1032,6 +1040,14 @@ resource "aws_api_gateway_deployment" "nutrits_deployment" {
       aws_api_gateway_method.job_get.id,
       aws_api_gateway_method.user_goals_get.id,
       aws_api_gateway_method.user_goals_put.id,
+      # OPTIONS methods for CORS preflight
+      aws_api_gateway_method.analyze_meal_options.id,
+      aws_api_gateway_method.meals_options.id,
+      aws_api_gateway_method.register_options.id,
+      aws_api_gateway_method.login_options.id,
+      aws_api_gateway_method.chat_meals_options.id,
+      aws_api_gateway_method.job_options.id,
+      aws_api_gateway_method.user_goals_options.id,
     ]))
   }
 

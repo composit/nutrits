@@ -85,6 +85,7 @@ func (a *NutritionAgent) InvokeAgent(ctx context.Context, logger *slog.Logger, p
 
 	// Process the response stream
 	var responseText strings.Builder
+	var rawResponseContent string // Capture full response from trace
 	eventCount := 0
 	chunkCount := 0
 
@@ -114,9 +115,16 @@ func (a *NutritionAgent) InvokeAgent(ctx context.Context, logger *slog.Logger, p
 				logger.Warn("Received chunk with nil bytes", "chunk_number", chunkCount)
 			}
 		case *types.InlineAgentResponseStreamMemberTrace:
-			// Log detailed trace information
+			// Log detailed trace information and extract raw response content
 			traceJSON, _ := json.Marshal(v.Value)
 			logger.Info("Agent trace event", "msg", string(traceJSON))
+
+			// Try to extract the full response content from the trace
+			// The RawResponse contains the complete agent output including JSON
+			if content := extractRawResponseContent(v.Value); content != "" {
+				rawResponseContent = content
+				logger.Info("Extracted raw response content from trace", "content_length", len(content))
+			}
 		case *types.InlineAgentResponseStreamMemberReturnControl:
 			logger.Info("Agent return control event", "invocation_id", v.Value.InvocationId)
 		case *types.InlineAgentResponseStreamMemberFiles:
@@ -126,13 +134,18 @@ func (a *NutritionAgent) InvokeAgent(ctx context.Context, logger *slog.Logger, p
 		}
 	}
 
-	result := responseText.String()
+	// Prefer raw response content from trace (contains JSON), fall back to chunks
+	result := rawResponseContent
+	if result == "" {
+		result = responseText.String()
+	}
+
 	if result == "" {
 		logger.Error("Received empty response from inline agent")
 		return "", errors.New("inline agent returned empty response")
 	}
 
-	logger.Info("Inline agent response received successfully")
+	logger.Info("Inline agent response received successfully", "source", map[bool]string{true: "trace", false: "chunks"}[rawResponseContent != ""])
 	return result, nil
 }
 
@@ -188,6 +201,67 @@ func (a *NutritionAgent) invokeAgentHTTP(ctx context.Context, logger *slog.Logge
 
 	logger.Info("Mock agent response received successfully")
 	return response, nil
+}
+
+// extractRawResponseContent extracts the full text content from a trace event's RawResponse.
+// The RawResponse contains the complete agent output including any JSON blocks.
+func extractRawResponseContent(trace types.InlineAgentTracePart) string {
+	// The trace structure is complex - we need to navigate to the RawResponse
+	// Marshal to JSON and parse to navigate the nested structure
+	traceJSON, err := json.Marshal(trace)
+	if err != nil {
+		return ""
+	}
+
+	// Parse the trace to find RawResponse.Content
+	var traceData map[string]interface{}
+	if err := json.Unmarshal(traceJSON, &traceData); err != nil {
+		return ""
+	}
+
+	// Navigate: Trace.Value.Value.RawResponse.Content
+	traceWrapper, ok := traceData["Trace"].(map[string]interface{})
+	if !ok {
+		return ""
+	}
+	value1, ok := traceWrapper["Value"].(map[string]interface{})
+	if !ok {
+		return ""
+	}
+	value2, ok := value1["Value"].(map[string]interface{})
+	if !ok {
+		return ""
+	}
+	rawResponse, ok := value2["RawResponse"].(map[string]interface{})
+	if !ok {
+		return ""
+	}
+	content, ok := rawResponse["Content"].(string)
+	if !ok || content == "" {
+		return ""
+	}
+
+	// The content is a JSON string containing the model's output
+	// Parse it to extract the actual text content
+	var modelOutput struct {
+		Output struct {
+			Message struct {
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"message"`
+		} `json:"output"`
+	}
+
+	if err := json.Unmarshal([]byte(content), &modelOutput); err != nil {
+		return ""
+	}
+
+	if len(modelOutput.Output.Message.Content) > 0 {
+		return modelOutput.Output.Message.Content[0].Text
+	}
+
+	return ""
 }
 
 // stringPtr returns a pointer to a string.

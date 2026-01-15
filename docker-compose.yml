@@ -56,6 +56,7 @@ services:
       JWT_SECRET: dev-jwt-secret-change-in-production
       BEDROCK_MOCK_URL: http://mock-ai:8081/invoke-agent
       ENVIRONMENT: development
+      CORS_ALLOWED_ORIGIN: http://localhost:5173
     depends_on:
       postgres:
         condition: service_healthy

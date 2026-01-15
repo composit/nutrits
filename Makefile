@@ -172,7 +172,8 @@ fmt:
 
 deploy:
 	@echo "Deploying to AWS..."
-	cd tf && ./deploy.sh
+	@echo "Run: ./deploy.sh [shared|prod|staging]"
+	@echo "Example: ./deploy.sh staging"
 
 tf-plan:
 	@echo "Planning Terraform changes..."
