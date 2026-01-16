@@ -189,7 +189,12 @@ export const fetchMealHistory = () => {
  * @returns {Promise} - AI agent's analysis response
  */
 export const chatMealHistory = (chatData) => {
-  return api.post('/chat-meals', chatData)
+  // Include user's timezone so the backend can display times correctly
+  const requestData = {
+    ...chatData,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
+  }
+  return api.post('/chat-meals', requestData)
 }
 
 /**

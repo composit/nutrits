@@ -92,6 +92,7 @@ type MealAnalysis struct {
 // ChatMealRequest represents a request to chat about meal history
 type ChatMealRequest struct {
 	Question string `json:"question"`
+	Timezone string `json:"timezone,omitempty"` // IANA timezone (e.g., "America/Denver")
 }
 
 // GoalsRequest represents a request to update user goals

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/mr_mattr/nutrits/server/internal/ai"
 	"github.com/mr_mattr/nutrits/server/internal/db"
@@ -67,11 +68,24 @@ func (h *ChatHandler) ChatMealHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Load user's timezone, default to UTC if not provided or invalid
+	var userLoc *time.Location = time.UTC
+	if chatReq.Timezone != "" {
+		loc, err := time.LoadLocation(chatReq.Timezone)
+		if err != nil {
+			logger.Warn("Invalid timezone provided, using UTC", "timezone", chatReq.Timezone, "error", err)
+		} else {
+			userLoc = loc
+		}
+	}
+
 	mealSummary := make([]map[string]any, len(meals))
 	for i, meal := range meals {
+		// Convert eaten_at to user's timezone and format as human-readable string
+		localTime := meal.EatenAt.In(userLoc)
 		mealSummary[i] = map[string]any{
 			"description": meal.MealDescription,
-			"eaten_at":    meal.EatenAt,
+			"eaten_at":    localTime.Format("2006-01-02 3:04 PM (Mon)"),
 			"nutrition":   meal.Nutrition,
 			"analysis":    meal.Analysis,
 		}
@@ -93,15 +107,21 @@ USER'S NUTRITION GOALS AND PRIORITIES:
 `, userGoals)
 	}
 
+	// Build timezone context
+	timezoneContext := ""
+	if chatReq.Timezone != "" {
+		timezoneContext = fmt.Sprintf("All times shown are in the user's local timezone (%s).\n", chatReq.Timezone)
+	}
+
 	mealData, _ := json.MarshalIndent(mealSummary, "", "  ")
 	prompt := fmt.Sprintf(`Here is a user's meal history data followed by their question about it:
-%s
+%s%s
 MEAL HISTORY (%d meals):
 %s
 
 USER QUESTION: %s
 
-Please analyze the meal history and provide helpful insights to answer the user's question. Be specific and reference actual data from the meals when possible. If you can identify patterns, trends, or make recommendations based on the data, please include them. When relevant, consider the user's goals and priorities in your response. Focus on being helpful and informative.`, goalsContext, len(meals), string(mealData), chatReq.Question)
+Please analyze the meal history and provide helpful insights to answer the user's question. Be specific and reference actual data from the meals when possible. If you can identify patterns, trends, or make recommendations based on the data, please include them. When relevant, consider the user's goals and priorities in your response. Focus on being helpful and informative.`, goalsContext, timezoneContext, len(meals), string(mealData), chatReq.Question)
 
 	logger.Info("Invoking nutrition agent for meal history chat analysis", "question_length", len(chatReq.Question), "meals_count", len(meals))
 	response, err := h.aiAgent.InvokeAgent(ctx, logger, prompt)
