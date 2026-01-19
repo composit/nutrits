@@ -41,28 +41,53 @@
           <template v-for="meal in meals" :key="meal.id">
             <tr
               class="meal-row"
-              :class="{ 'expanded': expandedMealId === meal.id }"
+              :class="[
+                { 'expanded': expandedMealId === meal.id },
+                getMealStatusClass(meal.status)
+              ]"
               @click="toggleExpand(meal.id)"
             >
               <td class="col-time">
                 <span class="time-value">{{ formatMealTime(meal.eaten_at) }}</span>
               </td>
               <td class="col-description">
+                <span class="status-icon" v-if="getMealStatusIcon(meal.status)">
+                  {{ getMealStatusIcon(meal.status) }}
+                </span>
                 <span class="description-text">{{ meal.meal_description }}</span>
+                <span v-if="meal.status === 'pending' || meal.status === 'analyzing'" class="status-badge analyzing">
+                  Analyzing...
+                </span>
+                <span v-if="meal.status === 'failed'" class="status-badge failed">
+                  Failed
+                </span>
               </td>
               <td class="col-nutrient">
-                <span class="nutrient-value">{{ Math.round(meal.nutrition.calories) }}</span>
+                <span v-if="meal.status === 'completed'" class="nutrient-value">{{ Math.round(meal.nutrition?.calories || 0) }}</span>
+                <span v-else class="nutrient-placeholder">—</span>
               </td>
               <td class="col-nutrient">
-                <span class="nutrient-value">{{ Math.round(meal.nutrition.protein_g) }}g</span>
+                <span v-if="meal.status === 'completed'" class="nutrient-value">{{ Math.round(meal.nutrition?.protein_g || 0) }}g</span>
+                <span v-else class="nutrient-placeholder">—</span>
               </td>
               <td class="col-nutrient">
-                <span class="nutrient-value">{{ Math.round(meal.nutrition.carbohydrates_g) }}g</span>
+                <span v-if="meal.status === 'completed'" class="nutrient-value">{{ Math.round(meal.nutrition?.carbohydrates_g || 0) }}g</span>
+                <span v-else class="nutrient-placeholder">—</span>
               </td>
               <td class="col-nutrient">
-                <span class="nutrient-value">{{ Math.round(meal.nutrition.fat_g) }}g</span>
+                <span v-if="meal.status === 'completed'" class="nutrient-value">{{ Math.round(meal.nutrition?.fat_g || 0) }}g</span>
+                <span v-else class="nutrient-placeholder">—</span>
               </td>
               <td class="col-actions" @click.stop>
+                <button
+                  v-if="meal.status === 'failed'"
+                  @click="handleReanalyze(meal.id)"
+                  class="meal-retry-button"
+                  :disabled="isReanalyzing(meal.id)"
+                  title="Retry analysis"
+                >
+                  {{ isReanalyzing(meal.id) ? '⏳' : '🔄' }}
+                </button>
                 <button
                   @click="confirmDelete(meal.id)"
                   class="meal-delete-button"
@@ -75,9 +100,17 @@
             <tr v-if="expandedMealId === meal.id" class="expanded-row">
               <td colspan="7">
                 <div class="meal-details">
-                  <div class="meal-analysis">
+                  <div v-if="meal.status === 'completed'" class="meal-analysis">
                     <h4>Analysis</h4>
                     <p>{{ meal.analysis }}</p>
+                  </div>
+                  <div v-else-if="meal.status === 'failed'" class="meal-error">
+                    <h4>Error</h4>
+                    <p>{{ meal.error_message || 'Analysis failed. Click the retry button to try again.' }}</p>
+                  </div>
+                  <div v-else class="meal-pending">
+                    <h4>Status</h4>
+                    <p>Analysis in progress... This may take a moment.</p>
                   </div>
                   <div class="meal-meta">
                     <span class="meta-item" title="When this was logged">
@@ -99,7 +132,7 @@
 
 <script>
 import { ref } from 'vue'
-import { deleteMeal } from '../services/api'
+import { deleteMeal, reanalyzeMeal } from '../services/api'
 
 export default {
   name: 'MealHistory',
@@ -117,7 +150,7 @@ export default {
       default: ''
     }
   },
-  emits: ['refresh', 'meal-deleted'],
+  emits: ['refresh', 'meal-deleted', 'meal-reanalyzed'],
   setup(props, { emit }) {
     const expandedMealId = ref(null)
 
@@ -177,12 +210,58 @@ export default {
       }
     }
 
+    const reanalyzingMeals = ref(new Set())
+
+    const handleReanalyze = async (mealId) => {
+      reanalyzingMeals.value.add(mealId)
+      try {
+        await reanalyzeMeal(mealId)
+        emit('meal-reanalyzed', mealId)
+        emit('refresh') // Refresh the list to show updated status
+      } catch (err) {
+        console.error('Reanalyze error:', err)
+        alert(err.response?.data?.error || 'Failed to reanalyze meal. Please try again.')
+      } finally {
+        reanalyzingMeals.value.delete(mealId)
+      }
+    }
+
+    const isReanalyzing = (mealId) => reanalyzingMeals.value.has(mealId)
+
+    const getMealStatusClass = (status) => {
+      switch (status) {
+        case 'pending':
+        case 'analyzing':
+          return 'status-analyzing'
+        case 'failed':
+          return 'status-failed'
+        default:
+          return ''
+      }
+    }
+
+    const getMealStatusIcon = (status) => {
+      switch (status) {
+        case 'pending':
+        case 'analyzing':
+          return '⏳'
+        case 'failed':
+          return '❌'
+        default:
+          return ''
+      }
+    }
+
     return {
       expandedMealId,
       toggleExpand,
       formatDate,
       formatMealTime,
-      confirmDelete
+      confirmDelete,
+      handleReanalyze,
+      isReanalyzing,
+      getMealStatusClass,
+      getMealStatusIcon
     }
   }
 }
@@ -349,6 +428,22 @@ export default {
   background: #f0f4ff;
 }
 
+.meal-row.status-analyzing {
+  background: #fffbeb;
+}
+
+.meal-row.status-analyzing:hover {
+  background: #fef3c7;
+}
+
+.meal-row.status-failed {
+  background: #fef2f2;
+}
+
+.meal-row.status-failed:hover {
+  background: #fee2e2;
+}
+
 .meal-row td {
   padding: 0.875rem 1rem;
   vertical-align: middle;
@@ -371,10 +466,39 @@ export default {
 .description-text {
   color: #333;
   font-weight: 500;
-  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.status-icon {
+  margin-right: 0.5rem;
+}
+
+.status-badge {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.125rem 0.5rem;
+  border-radius: 9999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.status-badge.analyzing {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.status-badge.failed {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.nutrient-placeholder {
+  color: #9ca3af;
+  font-size: 1rem;
 }
 
 .col-nutrient {
@@ -417,6 +541,32 @@ export default {
   background: rgba(220, 53, 69, 0.1);
 }
 
+.meal-retry-button {
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 1rem;
+  opacity: 0.8;
+  transition: all 0.15s ease;
+  padding: 0;
+}
+
+.meal-retry-button:hover:not(:disabled) {
+  background: rgba(102, 126, 234, 0.1);
+  opacity: 1;
+}
+
+.meal-retry-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
 .expanded-row {
   background: #f8faff;
 }
@@ -445,6 +595,46 @@ export default {
 
 .meal-analysis p {
   color: #555;
+  line-height: 1.6;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.meal-error {
+  margin-bottom: 0.75rem;
+}
+
+.meal-error h4 {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #dc2626;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin: 0 0 0.5rem 0;
+}
+
+.meal-error p {
+  color: #991b1b;
+  line-height: 1.6;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.meal-pending {
+  margin-bottom: 0.75rem;
+}
+
+.meal-pending h4 {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #d97706;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin: 0 0 0.5rem 0;
+}
+
+.meal-pending p {
+  color: #92400e;
   line-height: 1.6;
   margin: 0;
   font-size: 0.9rem;

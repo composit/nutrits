@@ -20,19 +20,186 @@ func NewMealsStore(db *sql.DB) *MealsStore {
 	return &MealsStore{db: db}
 }
 
-// Insert creates a new meal record in the database.
+// MealStatus constants for meal analysis states.
+const (
+	MealStatusPending   = "pending"
+	MealStatusAnalyzing = "analyzing"
+	MealStatusCompleted = "completed"
+	MealStatusFailed    = "failed"
+)
+
+// InsertPending creates a new meal record with status='pending' for immediate persistence.
+// The meal will be updated with analysis results once AI processing completes.
+func (s *MealsStore) InsertPending(userID int, correlationID, description string, eatenAt time.Time) (int, error) {
+	var mealID int
+	err := s.db.QueryRow(`
+		INSERT INTO meals (user_id, correlation_id, description, status, eaten_at)
+		VALUES ($1, $2, $3, $4, $5)
+		RETURNING id`,
+		userID,
+		correlationID,
+		description,
+		MealStatusPending,
+		eatenAt,
+	).Scan(&mealID)
+
+	if err != nil {
+		return 0, fmt.Errorf("failed to insert pending meal: %w", err)
+	}
+
+	return mealID, nil
+}
+
+// UpdateStatus updates only the status of a meal (e.g., pending -> analyzing).
+func (s *MealsStore) UpdateStatus(mealID int, status string) error {
+	result, err := s.db.Exec(`
+		UPDATE meals SET status = $1 WHERE id = $2`,
+		status, mealID)
+	if err != nil {
+		return fmt.Errorf("failed to update meal status: %w", err)
+	}
+
+	rows, _ := result.RowsAffected()
+	if rows == 0 {
+		return fmt.Errorf("meal not found: %d", mealID)
+	}
+
+	return nil
+}
+
+// UpdateWithAnalysis updates a pending/analyzing meal with completed analysis results.
+func (s *MealsStore) UpdateWithAnalysis(mealID int, analysis string, nutrition models.NutritionalData, rawUSDAData json.RawMessage) error {
+	result, err := s.db.Exec(`
+		UPDATE meals SET
+			status = $1,
+			analysis = $2,
+			calories = $3,
+			protein_g = $4,
+			carbohydrates_g = $5,
+			fat_g = $6,
+			fiber_g = $7,
+			sugar_g = $8,
+			saturated_fat_g = $9,
+			sodium_mg = $10,
+			cholesterol_mg = $11,
+			vitamin_a_mcg = $12,
+			vitamin_c_mg = $13,
+			vitamin_d_mcg = $14,
+			calcium_mg = $15,
+			iron_mg = $16,
+			potassium_mg = $17,
+			raw_usda_data = $18,
+			error_message = NULL
+		WHERE id = $19`,
+		MealStatusCompleted,
+		analysis,
+		nutrition.Calories,
+		nutrition.Protein,
+		nutrition.Carbohydrates,
+		nutrition.Fat,
+		nutrition.Fiber,
+		nutrition.Sugar,
+		nutrition.SaturatedFat,
+		nutrition.Sodium,
+		nutrition.Cholesterol,
+		nutrition.VitaminA,
+		nutrition.VitaminC,
+		nutrition.VitaminD,
+		nutrition.Calcium,
+		nutrition.Iron,
+		nutrition.Potassium,
+		rawUSDAData,
+		mealID,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to update meal with analysis: %w", err)
+	}
+
+	rows, _ := result.RowsAffected()
+	if rows == 0 {
+		return fmt.Errorf("meal not found: %d", mealID)
+	}
+
+	return nil
+}
+
+// UpdateFailed marks a meal as failed with an error message.
+func (s *MealsStore) UpdateFailed(mealID int, errorMessage string) error {
+	result, err := s.db.Exec(`
+		UPDATE meals SET status = $1, error_message = $2 WHERE id = $3`,
+		MealStatusFailed, errorMessage, mealID)
+	if err != nil {
+		return fmt.Errorf("failed to update meal as failed: %w", err)
+	}
+
+	rows, _ := result.RowsAffected()
+	if rows == 0 {
+		return fmt.Errorf("meal not found: %d", mealID)
+	}
+
+	return nil
+}
+
+// GetByID retrieves a single meal by ID (used for reanalysis).
+func (s *MealsStore) GetByID(mealID, userID int) (*models.MealAnalysis, error) {
+	var m models.MealAnalysis
+	err := s.db.QueryRow(`
+		SELECT id, user_id, correlation_id, description, COALESCE(analysis, ''), status,
+			COALESCE(error_message, ''), calories, protein_g, carbohydrates_g, fat_g,
+			fiber_g, sugar_g, saturated_fat_g, sodium_mg, cholesterol_mg, vitamin_a_mcg,
+			vitamin_c_mg, vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg, raw_usda_data, eaten_at, created_at
+		FROM meals
+		WHERE id = $1 AND user_id = $2`, mealID, userID).Scan(
+		&m.ID,
+		&m.UserID,
+		&m.CorrelationID,
+		&m.MealDescription,
+		&m.Analysis,
+		&m.Status,
+		&m.ErrorMessage,
+		&m.Nutrition.Calories,
+		&m.Nutrition.Protein,
+		&m.Nutrition.Carbohydrates,
+		&m.Nutrition.Fat,
+		&m.Nutrition.Fiber,
+		&m.Nutrition.Sugar,
+		&m.Nutrition.SaturatedFat,
+		&m.Nutrition.Sodium,
+		&m.Nutrition.Cholesterol,
+		&m.Nutrition.VitaminA,
+		&m.Nutrition.VitaminC,
+		&m.Nutrition.VitaminD,
+		&m.Nutrition.Calcium,
+		&m.Nutrition.Iron,
+		&m.Nutrition.Potassium,
+		&m.RawUSDAData,
+		&m.EatenAt,
+		&m.Timestamp,
+	)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get meal: %w", err)
+	}
+
+	return &m, nil
+}
+
+// Insert creates a new meal record in the database (legacy method, kept for compatibility).
 func (s *MealsStore) Insert(userID int, correlationID, description, analysis string, nutrition models.NutritionalData, rawUSDAData json.RawMessage, eatenAt time.Time) (int, error) {
 	var mealID int
 	err := s.db.QueryRow(`
-		INSERT INTO meals (user_id, correlation_id, description, analysis, calories, protein_g, carbohydrates_g, fat_g,
+		INSERT INTO meals (user_id, correlation_id, description, analysis, status, calories, protein_g, carbohydrates_g, fat_g,
 			fiber_g, sugar_g, saturated_fat_g, sodium_mg, cholesterol_mg, vitamin_a_mcg,
 			vitamin_c_mg, vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg, raw_usda_data, eaten_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
 		RETURNING id`,
 		userID,
 		correlationID,
 		description,
 		analysis,
+		MealStatusCompleted,
 		nutrition.Calories,
 		nutrition.Protein,
 		nutrition.Carbohydrates,
@@ -62,7 +229,8 @@ func (s *MealsStore) Insert(userID int, correlationID, description, analysis str
 // GetUserMeals retrieves meal history for a specific user.
 func (s *MealsStore) GetUserMeals(userID, limit int) ([]models.MealAnalysis, error) {
 	rows, err := s.db.Query(`
-		SELECT id, user_id, correlation_id, description, analysis, calories, protein_g, carbohydrates_g, fat_g,
+		SELECT id, user_id, correlation_id, description, analysis, status, error_message,
+			calories, protein_g, carbohydrates_g, fat_g,
 			fiber_g, sugar_g, saturated_fat_g, sodium_mg, cholesterol_mg, vitamin_a_mcg,
 			vitamin_c_mg, vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg, raw_usda_data, eaten_at, created_at
 		FROM meals
@@ -83,6 +251,8 @@ func (s *MealsStore) GetUserMeals(userID, limit int) ([]models.MealAnalysis, err
 			&m.CorrelationID,
 			&m.MealDescription,
 			&m.Analysis,
+			&m.Status,
+			&m.ErrorMessage,
 			&m.Nutrition.Calories,
 			&m.Nutrition.Protein,
 			&m.Nutrition.Carbohydrates,

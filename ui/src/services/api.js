@@ -145,6 +145,34 @@ const pollForJobCompletion = async (jobId, onProgress) => {
 }
 
 /**
+ * Submit a meal for analysis - returns immediately with pending meal info
+ * @param {Object} mealData - Meal data object
+ * @param {string} mealData.description - Description of the meal
+ * @param {string} mealData.eaten_at - ISO timestamp of when the meal was eaten
+ * @returns {Promise} - Immediate response with meal_id and job_id
+ */
+export const submitMealForAnalysis = async (mealData) => {
+  const requestData = typeof mealData === 'string'
+    ? { description: mealData.trim() }
+    : { description: mealData.description.trim(), eaten_at: mealData.eaten_at }
+
+  return api.post('/analyze-meal', requestData)
+}
+
+/**
+ * Wait for meal analysis to complete by polling the job
+ * @param {string} jobId - The job ID to poll
+ * @param {function} onProgress - Optional callback for progress updates
+ * @returns {Promise} - Analysis result with nutrition data
+ */
+export const waitForMealAnalysis = async (jobId, onProgress) => {
+  if (onProgress) {
+    onProgress({ status: 'pending', message: 'Analysis in progress...' })
+  }
+  return pollForJobCompletion(jobId, onProgress)
+}
+
+/**
  * Analyze meal nutrition using AI (async with polling)
  * @param {Object} mealData - Meal data object
  * @param {string} mealData.description - Description of the meal
@@ -206,6 +234,29 @@ export const deleteMeal = (mealId) => {
   return api.delete('/meals', {
     params: { id: mealId }
   })
+}
+
+/**
+ * Reanalyze a failed or pending meal
+ * @param {number} mealId - ID of the meal to reanalyze
+ * @param {function} onProgress - Optional callback for progress updates
+ * @returns {Promise} - Reanalysis result
+ */
+export const reanalyzeMeal = async (mealId, onProgress) => {
+  // Start the reanalysis
+  const startResponse = await api.post('/meals/reanalyze', null, {
+    params: { id: mealId }
+  })
+
+  // Poll for completion if we got a job ID
+  if (startResponse.data.job_id) {
+    if (onProgress) {
+      onProgress({ status: 'pending', message: 'Reanalysis started...' })
+    }
+    return pollForJobCompletion(startResponse.data.job_id, onProgress)
+  }
+
+  return startResponse
 }
 
 /**

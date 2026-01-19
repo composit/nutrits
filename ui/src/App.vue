@@ -37,6 +37,7 @@
       <main class="main">
         <div class="container">
           <MealForm
+            @meal-submitted="handleMealSubmitted"
             @meal-analyzed="handleMealAnalyzed"
             @meal-deleted="handleMealDeleted"
           />
@@ -119,8 +120,21 @@ export default {
       loadMealHistory()
     }
 
-    const handleMealAnalyzed = (newMeal) => {
-      meals.value.unshift(newMeal)
+    const handleMealSubmitted = (pendingMeal) => {
+      // Add the pending meal to the top of the list immediately
+      meals.value.unshift(pendingMeal)
+    }
+
+    const handleMealAnalyzed = (completedMeal) => {
+      // Find and update the existing meal (which was added as pending)
+      const index = meals.value.findIndex(m => m.id === completedMeal.id)
+      if (index !== -1) {
+        // Update the existing meal with completed data
+        meals.value[index] = { ...meals.value[index], ...completedMeal, status: 'completed' }
+      } else {
+        // Fallback: if not found, add it (shouldn't happen normally)
+        meals.value.unshift(completedMeal)
+      }
     }
 
     const handleMealDeleted = (mealId) => {
@@ -156,6 +170,7 @@ export default {
       historyError,
       showGoals,
       toggleGoals,
+      handleMealSubmitted,
       handleMealAnalyzed,
       handleMealDeleted,
       handleLoginSuccess,

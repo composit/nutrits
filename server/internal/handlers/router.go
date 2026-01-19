@@ -35,6 +35,7 @@ func NewRouter(
 	mux.Handle("POST /analyze-meal", middleware.Auth(http.HandlerFunc(mealsHandler.AnalyzeMeal)))
 	mux.Handle("GET /meals", middleware.Auth(http.HandlerFunc(mealsHandler.GetMealHistory)))
 	mux.Handle("DELETE /meals", middleware.Auth(http.HandlerFunc(mealsHandler.DeleteMeal)))
+	mux.Handle("POST /meals/reanalyze", middleware.Auth(http.HandlerFunc(mealsHandler.ReanalyzeMeal)))
 	mux.Handle("POST /chat-meals", middleware.Auth(http.HandlerFunc(chatHandler.ChatMealHistory)))
 	mux.Handle("GET /jobs/{jobId}", middleware.Auth(http.HandlerFunc(jobsHandler.GetJobStatus)))
 	mux.Handle("GET /user/goals", middleware.Auth(http.HandlerFunc(goalsHandler.GetGoals)))

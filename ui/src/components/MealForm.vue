@@ -127,11 +127,11 @@
 
 <script>
 import { ref, onMounted } from 'vue'
-import { analyzeMealNutrition, deleteMeal } from '../services/api'
+import { submitMealForAnalysis, waitForMealAnalysis, deleteMeal } from '../services/api'
 
 export default {
   name: 'MealForm',
-  emits: ['meal-analyzed', 'meal-deleted'],
+  emits: ['meal-analyzed', 'meal-deleted', 'meal-submitted'],
   setup(props, { emit }) {
     const mealDescription = ref('')
     const mealDateTime = ref('')
@@ -161,20 +161,37 @@ export default {
       try {
         // Convert datetime-local value to ISO string
         const eatenAt = new Date(mealDateTime.value).toISOString()
-        
-        const response = await analyzeMealNutrition({
-          description: mealDescription.value,
+        const description = mealDescription.value
+
+        // Step 1: Submit the meal - this returns immediately with meal_id
+        const submitResponse = await submitMealForAnalysis({
+          description: description,
           eaten_at: eatenAt
         })
-        analysisResult.value = response.data
-        emit('meal-analyzed', response.data)
 
-        // Clear form fields after successful analysis
-        setTimeout(() => {
-          mealDescription.value = ''
-          mealDateTime.value = getCurrentDateTime()
-        }, 5000)
-        
+        const { meal_id, job_id } = submitResponse.data
+
+        // Emit immediately so the pending meal shows in the list
+        emit('meal-submitted', {
+          id: meal_id,
+          meal_description: description,
+          eaten_at: eatenAt,
+          status: 'pending',
+          nutrition: null,
+          analysis: null
+        })
+
+        // Clear form fields immediately since the meal is saved
+        mealDescription.value = ''
+        mealDateTime.value = getCurrentDateTime()
+
+        // Step 2: Poll for completion in the background
+        if (job_id) {
+          const response = await waitForMealAnalysis(job_id)
+          analysisResult.value = response.data
+          emit('meal-analyzed', response.data)
+        }
+
       } catch (err) {
         // Check if agent returned a message without structured data
         if (err.response?.data?.agent_message) {
@@ -191,7 +208,7 @@ export default {
                            err.response?.data?.message?.includes('timeout')
 
           if (isTimeout) {
-            error.value = 'Request timeout. Your meal may still be processing - try reloading the page to check your meal history.'
+            error.value = 'Request timeout. Your meal may still be processing - check your meal history.'
           } else {
             error.value = err.response?.data?.error || err.message || 'Failed to analyze meal. Please try again.'
           }

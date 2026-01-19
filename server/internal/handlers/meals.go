@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/mr_mattr/nutrits/server/internal/ai"
@@ -39,11 +40,12 @@ func NewMealsHandler(mealsStore *db.MealsStore, usersStore *db.UsersStore, aiAge
 	}
 }
 
-// AnalyzeMeal creates an async job to analyze a meal's nutritional content.
+// AnalyzeMeal creates a pending meal and starts async analysis.
+// The meal is immediately persisted so users don't lose it if they navigate away.
 func (h *MealsHandler) AnalyzeMeal(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	logger := middleware.GetLogger(ctx)
-	logger.Info("Starting async meal analysis")
+	logger.Info("Starting meal analysis")
 
 	var mealReq models.MealRequest
 	if err := json.NewDecoder(r.Body).Decode(&mealReq); err != nil {
@@ -77,38 +79,63 @@ func (h *MealsHandler) AnalyzeMeal(w http.ResponseWriter, r *http.Request) {
 		"eaten_at", mealReq.EatenAt.Format(time.RFC3339),
 		"user_id", userID)
 
+	// Insert meal immediately with pending status - this ensures durability
+	mealID, err := h.mealsStore.InsertPending(userID, correlationID, mealReq.Description, mealReq.EatenAt)
+	if err != nil {
+		logger.Error("Failed to insert pending meal", "error", err)
+		Error(w, http.StatusInternalServerError, "Failed to create meal")
+		return
+	}
+
+	logger.Info("Pending meal created, starting async analysis", "meal_id", mealID)
+
+	// Also create a job for backwards compatibility with job polling
 	inputData := map[string]any{
 		"description":    mealReq.Description,
 		"eaten_at":       mealReq.EatenAt,
 		"correlation_id": correlationID,
+		"meal_id":        mealID,
 	}
 	inputJSON, _ := json.Marshal(inputData)
 
 	job, err := h.jobsStore.Create(ctx, userID, "analyze_meal", inputJSON)
 	if err != nil {
-		logger.Error("Failed to create job", "error", err)
-		Error(w, http.StatusInternalServerError, "Failed to start meal analysis")
-		return
+		logger.Warn("Failed to create job, meal will still be processed", "error", err)
+		// Don't fail the request - the meal is already saved
 	}
 
-	logger.Info("Job created, starting async processing", "job_id", job.JobID)
+	var jobID string
+	if job != nil {
+		jobID = job.JobID
+	}
 
-	go h.processAnalyzeMealJob(context.Background(), logger, job.JobID, userID, correlationID, mealReq)
+	// Start async processing
+	go h.processAnalyzeMealJob(context.Background(), logger, jobID, mealID, userID, correlationID, mealReq)
 
 	JSON(w, http.StatusAccepted, map[string]any{
-		"job_id":  job.JobID,
+		"meal_id": mealID,
+		"job_id":  jobID,
 		"status":  "pending",
-		"message": "Meal analysis started. Poll /jobs/" + job.JobID + " for results.",
+		"message": "Meal saved and analysis started. The meal will appear in your history when analysis completes.",
 	})
 }
 
 // processAnalyzeMealJob processes the meal analysis in the background.
-func (h *MealsHandler) processAnalyzeMealJob(ctx context.Context, logger *slog.Logger, jobID string, userID int, correlationID string, mealReq models.MealRequest) {
-	logger = logger.With("job_id", jobID)
+// It updates an existing pending meal with analysis results.
+func (h *MealsHandler) processAnalyzeMealJob(ctx context.Context, logger *slog.Logger, jobID string, mealID, userID int, correlationID string, mealReq models.MealRequest) {
+	logger = logger.With("job_id", jobID, "meal_id", mealID)
 	logger.Info("Processing meal analysis job")
 
-	if err := h.jobsStore.UpdateStatus(ctx, jobID, jobs.StatusProcessing); err != nil {
-		logger.Error("Failed to update job status to processing", "error", err)
+	// Update meal status to analyzing
+	if err := h.mealsStore.UpdateStatus(mealID, db.MealStatusAnalyzing); err != nil {
+		logger.Error("Failed to update meal status to analyzing", "error", err)
+	}
+
+	// Update job status if we have a job ID
+	if jobID != "" {
+		if err := h.jobsStore.UpdateStatus(ctx, jobID, jobs.StatusProcessing); err != nil {
+			logger.Error("Failed to update job status to processing", "error", err)
+		}
 	}
 
 	// Fetch user goals to include in analysis
@@ -163,7 +190,7 @@ Make your best estimate based on typical serving sizes and common preparations i
 	response, err := h.aiAgent.InvokeAgent(ctx, logger, prompt)
 	if err != nil {
 		logger.Error("Failed to invoke agent", "error", err)
-		_ = h.jobsStore.Fail(ctx, jobID, "Failed to analyze meal: "+err.Error())
+		h.failMealAnalysis(ctx, logger, jobID, mealID, "Failed to analyze meal: "+err.Error())
 		return
 	}
 
@@ -180,7 +207,7 @@ Make your best estimate based on typical serving sizes and common preparations i
 
 	if jsonResponse == "" {
 		logger.Error("No JSON found in agent response", "response", response)
-		_ = h.jobsStore.Fail(ctx, jobID, "Agent did not return structured data")
+		h.failMealAnalysis(ctx, logger, jobID, mealID, "Agent did not return structured data")
 		return
 	}
 
@@ -191,40 +218,53 @@ Make your best estimate based on typical serving sizes and common preparations i
 
 	if unmarshalErr := json.Unmarshal([]byte(jsonResponse), &analysisResult); unmarshalErr != nil {
 		logger.Error("Failed to parse nutritional data", "error", unmarshalErr)
-		_ = h.jobsStore.Fail(ctx, jobID, "Failed to parse nutritional data")
+		h.failMealAnalysis(ctx, logger, jobID, mealID, "Failed to parse nutritional data")
 		return
 	}
 
-	logger.Info("Saving meal analysis to database")
-	mealID, err := h.mealsStore.Insert(userID, correlationID, mealReq.Description, analysisResult.Analysis, analysisResult.Nutrition, analysisResult.RawUSDAData, mealReq.EatenAt)
-	if err != nil {
-		logger.Error("Failed to save meal analysis", "error", err)
-		_ = h.jobsStore.Fail(ctx, jobID, "Failed to save meal analysis")
+	// Update the existing meal with analysis results
+	logger.Info("Updating meal with analysis results")
+	if err := h.mealsStore.UpdateWithAnalysis(mealID, analysisResult.Analysis, analysisResult.Nutrition, analysisResult.RawUSDAData); err != nil {
+		logger.Error("Failed to update meal with analysis", "error", err)
+		h.failMealAnalysis(ctx, logger, jobID, mealID, "Failed to save meal analysis")
 		return
 	}
 
 	logger.Info("Meal analysis completed successfully", "meal_id", mealID)
 
-	resultData := map[string]any{
-		"id":               mealID,
-		"correlation_id":   correlationID,
-		"meal_description": mealReq.Description,
-		"eaten_at":         mealReq.EatenAt,
-		"timestamp":        time.Now(),
-		"analysis":         analysisResult.Analysis,
-		"nutrition":        analysisResult.Nutrition,
-	}
-	if nonJSONText != "" {
-		resultData["agent_message"] = nonJSONText
-	}
+	// Complete the job if we have one
+	if jobID != "" {
+		resultData := map[string]any{
+			"id":               mealID,
+			"correlation_id":   correlationID,
+			"meal_description": mealReq.Description,
+			"eaten_at":         mealReq.EatenAt,
+			"timestamp":        time.Now(),
+			"analysis":         analysisResult.Analysis,
+			"nutrition":        analysisResult.Nutrition,
+			"status":           "completed",
+		}
+		if nonJSONText != "" {
+			resultData["agent_message"] = nonJSONText
+		}
 
-	resultJSON, _ := json.Marshal(resultData)
-	if err := h.jobsStore.Complete(ctx, jobID, resultJSON); err != nil {
-		logger.Error("Failed to complete job", "error", err)
-		return
+		resultJSON, _ := json.Marshal(resultData)
+		if err := h.jobsStore.Complete(ctx, jobID, resultJSON); err != nil {
+			logger.Error("Failed to complete job", "error", err)
+		}
 	}
 
 	logger.Info("Job completed successfully", "job_id", jobID, "meal_id", mealID)
+}
+
+// failMealAnalysis marks both the meal and job as failed.
+func (h *MealsHandler) failMealAnalysis(ctx context.Context, logger *slog.Logger, jobID string, mealID int, errorMessage string) {
+	if err := h.mealsStore.UpdateFailed(mealID, errorMessage); err != nil {
+		logger.Error("Failed to mark meal as failed", "error", err)
+	}
+	if jobID != "" {
+		_ = h.jobsStore.Fail(ctx, jobID, errorMessage)
+	}
 }
 
 // GetMealHistory retrieves a user's meal history.
@@ -278,4 +318,94 @@ func (h *MealsHandler) DeleteMeal(w http.ResponseWriter, r *http.Request) {
 
 	logger.Info("Meal deleted successfully", "meal_id", mealID)
 	JSON(w, http.StatusOK, map[string]string{"message": "Meal deleted successfully"})
+}
+
+// ReanalyzeMeal retries analysis for a failed meal.
+func (h *MealsHandler) ReanalyzeMeal(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	logger := middleware.GetLogger(ctx)
+	logger.Info("Reanalyzing meal")
+
+	userID := middleware.GetUserID(ctx)
+	mealIDStr := r.URL.Query().Get("id")
+
+	if mealIDStr == "" {
+		logger.Warn("Missing meal ID in reanalyze request")
+		Error(w, http.StatusBadRequest, "Meal ID is required")
+		return
+	}
+
+	mealID, err := strconv.Atoi(mealIDStr)
+	if err != nil {
+		logger.Warn("Invalid meal ID", "meal_id", mealIDStr)
+		Error(w, http.StatusBadRequest, "Invalid meal ID")
+		return
+	}
+
+	// Get the meal to verify ownership and check it can be reanalyzed
+	meal, err := h.mealsStore.GetByID(mealID, userID)
+	if err != nil {
+		logger.Error("Failed to get meal", "error", err, "meal_id", mealID)
+		Error(w, http.StatusInternalServerError, "Failed to get meal")
+		return
+	}
+
+	if meal == nil {
+		logger.Warn("Meal not found or does not belong to user", "meal_id", mealID, "user_id", userID)
+		Error(w, http.StatusNotFound, "Meal not found")
+		return
+	}
+
+	// Only allow reanalysis of failed or pending meals
+	if meal.Status != db.MealStatusFailed && meal.Status != db.MealStatusPending {
+		logger.Warn("Cannot reanalyze meal with status", "status", meal.Status, "meal_id", mealID)
+		Error(w, http.StatusBadRequest, "Only failed or pending meals can be reanalyzed")
+		return
+	}
+
+	logger.Info("Starting reanalysis", "meal_id", mealID, "description", meal.MealDescription)
+
+	// Reset to pending status
+	if err := h.mealsStore.UpdateStatus(mealID, db.MealStatusPending); err != nil {
+		logger.Error("Failed to reset meal status", "error", err)
+		Error(w, http.StatusInternalServerError, "Failed to start reanalysis")
+		return
+	}
+
+	// Create a job for tracking (optional, for backwards compatibility)
+	correlationID := middleware.GetCorrelationID(ctx)
+	inputData := map[string]any{
+		"description":    meal.MealDescription,
+		"eaten_at":       meal.EatenAt,
+		"correlation_id": correlationID,
+		"meal_id":        mealID,
+		"reanalysis":     true,
+	}
+	inputJSON, _ := json.Marshal(inputData)
+
+	job, err := h.jobsStore.Create(ctx, userID, "analyze_meal", inputJSON)
+	if err != nil {
+		logger.Warn("Failed to create job for reanalysis", "error", err)
+	}
+
+	var jobID string
+	if job != nil {
+		jobID = job.JobID
+	}
+
+	// Build the meal request from existing data
+	mealReq := models.MealRequest{
+		Description: meal.MealDescription,
+		EatenAt:     meal.EatenAt,
+	}
+
+	// Start async processing
+	go h.processAnalyzeMealJob(context.Background(), logger, jobID, mealID, userID, correlationID, mealReq)
+
+	JSON(w, http.StatusAccepted, map[string]any{
+		"meal_id": mealID,
+		"job_id":  jobID,
+		"status":  "pending",
+		"message": "Reanalysis started.",
+	})
 }
