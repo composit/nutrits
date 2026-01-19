@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/mr_mattr/nutrits/server/models"
@@ -230,9 +231,10 @@ func (s *MealsStore) Insert(userID int, correlationID, description, analysis str
 func (s *MealsStore) GetUserMeals(userID, limit int) ([]models.MealAnalysis, error) {
 	rows, err := s.db.Query(`
 		SELECT id, user_id, correlation_id, description, analysis, status, error_message,
-			calories, protein_g, carbohydrates_g, fat_g,
-			fiber_g, sugar_g, saturated_fat_g, sodium_mg, cholesterol_mg, vitamin_a_mcg,
-			vitamin_c_mg, vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg, raw_usda_data, eaten_at, created_at
+			COALESCE(calories, 0), COALESCE(protein_g, 0), COALESCE(carbohydrates_g, 0), COALESCE(fat_g, 0),
+			COALESCE(fiber_g, 0), COALESCE(sugar_g, 0), COALESCE(saturated_fat_g, 0), COALESCE(sodium_mg, 0),
+			COALESCE(cholesterol_mg, 0), COALESCE(vitamin_a_mcg, 0), COALESCE(vitamin_c_mg, 0), COALESCE(vitamin_d_mcg, 0),
+			COALESCE(calcium_mg, 0), COALESCE(iron_mg, 0), COALESCE(potassium_mg, 0), COALESCE(raw_usda_data, '[]'::jsonb), eaten_at, created_at
 		FROM meals
 		WHERE user_id = $1
 		ORDER BY eaten_at DESC
@@ -273,6 +275,7 @@ func (s *MealsStore) GetUserMeals(userID, limit int) ([]models.MealAnalysis, err
 			&m.Timestamp,
 		)
 		if err != nil {
+			slog.Error("Failed to scan meal row", "error", err)
 			continue
 		}
 		meals = append(meals, m)
