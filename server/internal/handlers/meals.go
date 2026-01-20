@@ -2,15 +2,12 @@
 package handlers
 
 import (
-	"context"
 	"encoding/json"
-	"fmt"
-	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
 
-	"github.com/mr_mattr/nutrits/server/internal/ai"
+	"github.com/mr_mattr/nutrits/server/internal/async"
 	"github.com/mr_mattr/nutrits/server/internal/db"
 	"github.com/mr_mattr/nutrits/server/internal/jobs"
 	"github.com/mr_mattr/nutrits/server/internal/middleware"
@@ -24,19 +21,17 @@ const (
 
 // MealsHandler handles meal-related operations.
 type MealsHandler struct {
-	mealsStore *db.MealsStore
-	usersStore *db.UsersStore
-	aiAgent    *ai.NutritionAgent
-	jobsStore  *jobs.Store
+	mealsStore    *db.MealsStore
+	jobsStore     *jobs.Store
+	lambdaInvoker *LambdaInvoker
 }
 
 // NewMealsHandler creates a new MealsHandler.
-func NewMealsHandler(mealsStore *db.MealsStore, usersStore *db.UsersStore, aiAgent *ai.NutritionAgent, jobsStore *jobs.Store) *MealsHandler {
+func NewMealsHandler(mealsStore *db.MealsStore, jobsStore *jobs.Store, lambdaInvoker *LambdaInvoker) *MealsHandler {
 	return &MealsHandler{
-		mealsStore: mealsStore,
-		usersStore: usersStore,
-		aiAgent:    aiAgent,
-		jobsStore:  jobsStore,
+		mealsStore:    mealsStore,
+		jobsStore:     jobsStore,
+		lambdaInvoker: lambdaInvoker,
 	}
 }
 
@@ -109,162 +104,37 @@ func (h *MealsHandler) AnalyzeMeal(w http.ResponseWriter, r *http.Request) {
 		jobID = job.JobID
 	}
 
-	// Start async processing
-	go h.processAnalyzeMealJob(context.Background(), logger, jobID, mealID, userID, correlationID, mealReq)
+	// Invoke Lambda asynchronously for meal processing.
+	// This creates a separate Lambda execution that runs to completion,
+	// unlike goroutines which die when Lambda freezes between invocations.
+	event := async.MealProcessEvent{
+		Action:        async.ActionProcessMeal,
+		MealID:        mealID,
+		UserID:        userID,
+		JobID:         jobID,
+		CorrelationID: correlationID,
+		Description:   mealReq.Description,
+		EatenAt:       mealReq.EatenAt,
+	}
 
+	if err := h.lambdaInvoker.InvokeMealProcessing(ctx, event); err != nil {
+		logger.Error("Failed to invoke async meal processing", "error", err)
+		// Mark the meal as failed since processing won't happen
+		_ = h.mealsStore.UpdateFailed(mealID, "Failed to start analysis: "+err.Error())
+		if jobID != "" {
+			_ = h.jobsStore.Fail(ctx, jobID, "Failed to start analysis")
+		}
+		Error(w, http.StatusInternalServerError, "Failed to start meal analysis")
+		return
+	}
+
+	// Return immediately with pending status - the async Lambda will process the meal
 	JSON(w, http.StatusAccepted, map[string]any{
 		"meal_id": mealID,
 		"job_id":  jobID,
 		"status":  "pending",
-		"message": "Meal saved and analysis started. The meal will appear in your history when analysis completes.",
+		"message": "Meal analysis started. Check your meal history for the result.",
 	})
-}
-
-// processAnalyzeMealJob processes the meal analysis in the background.
-// It updates an existing pending meal with analysis results.
-func (h *MealsHandler) processAnalyzeMealJob(ctx context.Context, logger *slog.Logger, jobID string, mealID, userID int, correlationID string, mealReq models.MealRequest) {
-	logger = logger.With("job_id", jobID, "meal_id", mealID)
-	logger.Info("Processing meal analysis job")
-
-	// Update meal status to analyzing
-	if err := h.mealsStore.UpdateStatus(mealID, db.MealStatusAnalyzing); err != nil {
-		logger.Error("Failed to update meal status to analyzing", "error", err)
-	}
-
-	// Update job status if we have a job ID
-	if jobID != "" {
-		if err := h.jobsStore.UpdateStatus(ctx, jobID, jobs.StatusProcessing); err != nil {
-			logger.Error("Failed to update job status to processing", "error", err)
-		}
-	}
-
-	// Fetch user goals to include in analysis
-	userGoals, err := h.usersStore.GetGoals(userID)
-	if err != nil {
-		logger.Warn("Failed to fetch user goals, continuing without them", "error", err)
-	}
-
-	// Build the prompt with optional goals context
-	var goalsContext string
-	if userGoals != "" {
-		goalsContext = fmt.Sprintf(`The user has the following nutrition goals and priorities:
-%s
-
-Please consider these goals when analyzing the meal and providing your analysis. Comment on how the meal aligns with or could be adjusted to better meet these goals.
-
-`, userGoals)
-	}
-
-	prompt := fmt.Sprintf(`%sAnalyze the nutritional content of the following meal: "%s"
-
-Please provide a detailed nutritional analysis. You should use the USDA nutrition database (via MCP if available) to get accurate nutritional information for the ingredients.
-
-Return your response in the following JSON format:
-{
-  "analysis": "A brief analysis of the meal and its nutritional value",
-  "nutrition": {
-    "calories": 0,
-    "protein_g": 0,
-    "carbohydrates_g": 0,
-    "fat_g": 0,
-    "fiber_g": 0,
-    "sugar_g": 0,
-    "saturated_fat_g": 0,
-    "sodium_mg": 0,
-    "cholesterol_mg": 0,
-    "vitamin_a_mcg": 0,
-    "vitamin_c_mg": 0,
-    "vitamin_d_mcg": 0,
-    "calcium_mg": 0,
-    "iron_mg": 0,
-    "potassium_mg": 0
-  },
-  "raw_usda_data": []
-}
-
-IMPORTANT: In the raw_usda_data field, include an array of all the complete USDA food detail responses you retrieved using get_food_details. Include the full foodNutrients array for each food so we preserve all nutrient data points.
-
-Make your best estimate based on typical serving sizes and common preparations if exact details aren't provided.`, goalsContext, mealReq.Description)
-
-	logger.Info("Invoking nutrition agent for analysis")
-	response, err := h.aiAgent.InvokeAgent(ctx, logger, prompt)
-	if err != nil {
-		logger.Error("Failed to invoke agent", "error", err)
-		h.failMealAnalysis(ctx, logger, jobID, mealID, "Failed to analyze meal: "+err.Error())
-		return
-	}
-
-	logger.Info("Agent analysis completed successfully")
-
-	var analysisResult struct {
-		Analysis    string                 `json:"analysis"`
-		Nutrition   models.NutritionalData `json:"nutrition"`
-		RawUSDAData json.RawMessage        `json:"raw_usda_data,omitempty"`
-	}
-
-	jsonResponse := extractJSON(response)
-	nonJSONText := extractNonJSON(response, jsonResponse)
-
-	if jsonResponse == "" {
-		logger.Error("No JSON found in agent response", "response", response)
-		h.failMealAnalysis(ctx, logger, jobID, mealID, "Agent did not return structured data")
-		return
-	}
-
-	logger.Info("Extracted JSON from agent response")
-	if nonJSONText != "" {
-		logger.Info("Non-JSON text from agent", "text", nonJSONText)
-	}
-
-	if unmarshalErr := json.Unmarshal([]byte(jsonResponse), &analysisResult); unmarshalErr != nil {
-		logger.Error("Failed to parse nutritional data", "error", unmarshalErr)
-		h.failMealAnalysis(ctx, logger, jobID, mealID, "Failed to parse nutritional data")
-		return
-	}
-
-	// Update the existing meal with analysis results
-	logger.Info("Updating meal with analysis results")
-	if err := h.mealsStore.UpdateWithAnalysis(mealID, analysisResult.Analysis, analysisResult.Nutrition, analysisResult.RawUSDAData); err != nil {
-		logger.Error("Failed to update meal with analysis", "error", err)
-		h.failMealAnalysis(ctx, logger, jobID, mealID, "Failed to save meal analysis")
-		return
-	}
-
-	logger.Info("Meal analysis completed successfully", "meal_id", mealID)
-
-	// Complete the job if we have one
-	if jobID != "" {
-		resultData := map[string]any{
-			"id":               mealID,
-			"correlation_id":   correlationID,
-			"meal_description": mealReq.Description,
-			"eaten_at":         mealReq.EatenAt,
-			"timestamp":        time.Now(),
-			"analysis":         analysisResult.Analysis,
-			"nutrition":        analysisResult.Nutrition,
-			"status":           "completed",
-		}
-		if nonJSONText != "" {
-			resultData["agent_message"] = nonJSONText
-		}
-
-		resultJSON, _ := json.Marshal(resultData)
-		if err := h.jobsStore.Complete(ctx, jobID, resultJSON); err != nil {
-			logger.Error("Failed to complete job", "error", err)
-		}
-	}
-
-	logger.Info("Job completed successfully", "job_id", jobID, "meal_id", mealID)
-}
-
-// failMealAnalysis marks both the meal and job as failed.
-func (h *MealsHandler) failMealAnalysis(ctx context.Context, logger *slog.Logger, jobID string, mealID int, errorMessage string) {
-	if err := h.mealsStore.UpdateFailed(mealID, errorMessage); err != nil {
-		logger.Error("Failed to mark meal as failed", "error", err)
-	}
-	if jobID != "" {
-		_ = h.jobsStore.Fail(ctx, jobID, errorMessage)
-	}
 }
 
 // GetMealHistory retrieves a user's meal history.
@@ -393,19 +263,32 @@ func (h *MealsHandler) ReanalyzeMeal(w http.ResponseWriter, r *http.Request) {
 		jobID = job.JobID
 	}
 
-	// Build the meal request from existing data
-	mealReq := models.MealRequest{
-		Description: meal.MealDescription,
-		EatenAt:     meal.EatenAt,
+	// Invoke Lambda asynchronously for meal processing
+	event := async.MealProcessEvent{
+		Action:        async.ActionProcessMeal,
+		MealID:        mealID,
+		UserID:        userID,
+		JobID:         jobID,
+		CorrelationID: correlationID,
+		Description:   meal.MealDescription,
+		EatenAt:       meal.EatenAt,
 	}
 
-	// Start async processing
-	go h.processAnalyzeMealJob(context.Background(), logger, jobID, mealID, userID, correlationID, mealReq)
+	if err := h.lambdaInvoker.InvokeMealProcessing(ctx, event); err != nil {
+		logger.Error("Failed to invoke async meal processing for reanalysis", "error", err)
+		_ = h.mealsStore.UpdateFailed(mealID, "Failed to start reanalysis: "+err.Error())
+		if jobID != "" {
+			_ = h.jobsStore.Fail(ctx, jobID, "Failed to start reanalysis")
+		}
+		Error(w, http.StatusInternalServerError, "Failed to start reanalysis")
+		return
+	}
 
+	// Return immediately with pending status
 	JSON(w, http.StatusAccepted, map[string]any{
 		"meal_id": mealID,
 		"job_id":  jobID,
 		"status":  "pending",
-		"message": "Reanalysis started.",
+		"message": "Reanalysis started. Check your meal history for the result.",
 	})
 }

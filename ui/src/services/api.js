@@ -19,7 +19,7 @@ const MAX_POLL_ATTEMPTS = 90 // Max 3 minutes of polling (90 * 2s)
 // Create axios instance with base configuration
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'https://your-api-gateway-url.amazonaws.com/prod',
-  timeout: 30000, // 30 seconds (matches API Gateway timeout)
+  timeout: 30000, // 30 seconds - API Gateway max is 29s, so we wait slightly longer
   headers: {
     'Content-Type': 'application/json',
   }

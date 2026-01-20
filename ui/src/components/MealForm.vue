@@ -163,33 +163,51 @@ export default {
         const eatenAt = new Date(mealDateTime.value).toISOString()
         const description = mealDescription.value
 
-        // Step 1: Submit the meal - this returns immediately with meal_id
-        const submitResponse = await submitMealForAnalysis({
+        // Clear form fields immediately for better UX
+        mealDescription.value = ''
+        mealDateTime.value = getCurrentDateTime()
+
+        // Submit meal for analysis - returns immediately with job_id
+        const response = await submitMealForAnalysis({
           description: description,
           eaten_at: eatenAt
         })
 
-        const { meal_id, job_id } = submitResponse.data
+        const submitResult = response.data
 
-        // Emit immediately so the pending meal shows in the list
-        emit('meal-submitted', {
-          id: meal_id,
-          meal_description: description,
-          eaten_at: eatenAt,
-          status: 'pending',
-          nutrition: null,
-          analysis: null
-        })
+        // If we have a job_id, poll for completion
+        if (submitResult.job_id) {
+          // Emit the pending meal to update history immediately
+          emit('meal-submitted', {
+            id: submitResult.meal_id,
+            meal_description: description,
+            eaten_at: eatenAt,
+            status: 'pending',
+            nutrition: null,
+            analysis: null
+          })
 
-        // Clear form fields immediately since the meal is saved
-        mealDescription.value = ''
-        mealDateTime.value = getCurrentDateTime()
+          // Poll for analysis completion
+          const analysisResponse = await waitForMealAnalysis(submitResult.job_id)
+          const result = analysisResponse.data
 
-        // Step 2: Poll for completion in the background
-        if (job_id) {
-          const response = await waitForMealAnalysis(job_id)
-          analysisResult.value = response.data
-          emit('meal-analyzed', response.data)
+          // Show the completed result
+          analysisResult.value = result
+          emit('meal-analyzed', result)
+        } else if (submitResult.nutrition || submitResult.analysis) {
+          // Direct response with complete data (legacy flow)
+          analysisResult.value = submitResult
+          emit('meal-analyzed', submitResult)
+        } else if (submitResult.status === 'failed') {
+          error.value = submitResult.error_message || 'Meal analysis failed. You can retry from your meal history.'
+          emit('meal-submitted', {
+            id: submitResult.meal_id,
+            meal_description: description,
+            eaten_at: eatenAt,
+            status: 'failed',
+            nutrition: null,
+            analysis: null
+          })
         }
 
       } catch (err) {
@@ -208,7 +226,7 @@ export default {
                            err.response?.data?.message?.includes('timeout')
 
           if (isTimeout) {
-            error.value = 'Request timeout. Your meal may still be processing - check your meal history.'
+            error.value = 'Request timeout. Your meal has been saved - check your meal history for the result.'
           } else {
             error.value = err.response?.data?.error || err.message || 'Failed to analyze meal. Please try again.'
           }

@@ -14,10 +14,12 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 	_ "github.com/lib/pq"
 
 	"github.com/mr_mattr/nutrits/server/internal/ai"
+	"github.com/mr_mattr/nutrits/server/internal/async"
 	"github.com/mr_mattr/nutrits/server/internal/db"
 	"github.com/mr_mattr/nutrits/server/internal/handlers"
 	"github.com/mr_mattr/nutrits/server/internal/jobs"
@@ -32,10 +34,11 @@ var (
 
 // App contains the application dependencies and HTTP handler.
 type App struct {
-	database      *sql.DB
-	secretsClient *secretsmanager.Client
-	router        *handlers.Router
-	logger        *slog.Logger
+	database       *sql.DB
+	secretsClient  *secretsmanager.Client
+	router         *handlers.Router
+	logger         *slog.Logger
+	asyncProcessor *async.Processor
 }
 
 // NewApp creates a new application with initialized AWS clients and database connection.
@@ -66,11 +69,18 @@ func NewApp(ctx context.Context, logger *slog.Logger) (*App, error) {
 	usersStore := db.NewUsersStore(app.database)
 	bedrockAgentClient := bedrockagentruntime.NewFromConfig(cfg)
 	dynamoClient := dynamodb.NewFromConfig(cfg)
+	lambdaClient := lambda.NewFromConfig(cfg)
 	aiAgent := ai.NewNutritionAgent(bedrockAgentClient)
 	jobsStore := jobs.NewStore(dynamoClient)
 
+	// Create async processor for handling async Lambda invocations
+	app.asyncProcessor = async.NewProcessor(mealsStore, usersStore, aiAgent, jobsStore, logger)
+
+	// Create Lambda invoker function for async meal processing
+	lambdaInvoker := handlers.NewLambdaInvoker(lambdaClient, logger)
+
 	// Create handlers
-	mealsHandler := handlers.NewMealsHandler(mealsStore, usersStore, aiAgent, jobsStore)
+	mealsHandler := handlers.NewMealsHandler(mealsStore, jobsStore, lambdaInvoker)
 	chatHandler := handlers.NewChatHandler(mealsStore, usersStore, aiAgent)
 	authHandler := handlers.NewAuthHandler(usersStore)
 	jobsHandler := handlers.NewJobsHandler(jobsStore)
@@ -86,6 +96,11 @@ func NewApp(ctx context.Context, logger *slog.Logger) (*App, error) {
 // Handler returns the application's HTTP handler.
 func (app *App) Handler() http.Handler {
 	return app.router
+}
+
+// AsyncProcessor returns the async event processor for handling non-HTTP Lambda invocations.
+func (app *App) AsyncProcessor() *async.Processor {
+	return app.asyncProcessor
 }
 
 // initDB initializes the database connection.
