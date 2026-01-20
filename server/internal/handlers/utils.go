@@ -8,7 +8,8 @@ import (
 // Constants
 const (
 	// MealHistoryLimit is the maximum number of meals to return in history.
-	MealHistoryLimit = 20
+	// Set high enough to cover a week of heavy usage (10+ meals/day)
+	MealHistoryLimit = 100
 )
 
 // extractJSON extracts the first valid JSON object from a string that may contain other text
