@@ -271,12 +271,26 @@ deploy_shared() {
     fi
 }
 
+# Consolidated deploy function - handles both full and terraform-only deployments
+# Usage: deploy_environment <env> [build_lambdas]
+#   env: staging or prod
+#   build_lambdas: true (default) or false
 deploy_environment() {
     local env="$1"
-    print_header "Deploying $env Environment"
+    local build_lambdas="${2:-true}"
+
+    if [ "$build_lambdas" == "true" ]; then
+        print_header "Deploying $env Environment"
+    else
+        print_header "Deploying $env Environment (Terraform Only)"
+        echo -e "${GREEN}Skipping Lambda builds - only Terraform files changed${NC}"
+    fi
 
     load_environment_secrets "$env"
-    build_lambda_functions
+
+    if [ "$build_lambdas" == "true" ]; then
+        build_lambda_functions
+    fi
 
     cd "$SCRIPT_DIR/tf/environments/$env"
 
@@ -292,41 +306,11 @@ deploy_environment() {
     if [ "$confirm" == "yes" ]; then
         aws-vault exec admin -- terraform apply -auto-approve
         cd "$SCRIPT_DIR"
-        update_tag "deployed-lambdas-$env"
+        if [ "$build_lambdas" == "true" ]; then
+            update_tag "deployed-lambdas-$env"
+        fi
         update_tag "deployed-terraform-$env"
         echo -e "${GREEN}$env environment deployment completed${NC}"
-        return 0
-    else
-        echo -e "${YELLOW}Deployment cancelled${NC}"
-        cd "$SCRIPT_DIR"
-        return 1
-    fi
-}
-
-deploy_environment_terraform_only() {
-    local env="$1"
-    print_header "Deploying $env Environment (Terraform Only)"
-
-    echo -e "${GREEN}Skipping Lambda builds - only Terraform files changed${NC}"
-
-    load_environment_secrets "$env"
-
-    cd "$SCRIPT_DIR/tf/environments/$env"
-
-    echo -e "${YELLOW}Initializing Terraform...${NC}"
-    aws-vault exec admin -- terraform init
-
-    echo -e "${YELLOW}Planning deployment...${NC}"
-    aws-vault exec admin -- terraform plan
-
-    echo ""
-    read -p "Do you want to apply these changes? (yes/no): " confirm
-
-    if [ "$confirm" == "yes" ]; then
-        aws-vault exec admin -- terraform apply -auto-approve
-        cd "$SCRIPT_DIR"
-        update_tag "deployed-terraform-$env"
-        echo -e "${GREEN}$env environment Terraform deployment completed${NC}"
         return 0
     else
         echo -e "${YELLOW}Deployment cancelled${NC}"
@@ -472,10 +456,10 @@ case $TARGET in
         read -p "Select option [1-5]: " choice
 
         case $choice in
-            1) deploy_environment "$TARGET" ;;
-            2) deploy_environment_terraform_only "$TARGET" ;;
+            1) deploy_environment "$TARGET" true ;;
+            2) deploy_environment "$TARGET" false ;;
             3) deploy_ui "$TARGET" ;;
-            4) deploy_environment "$TARGET" && deploy_ui "$TARGET" ;;
+            4) deploy_environment "$TARGET" true && deploy_ui "$TARGET" ;;
             5) echo "Exiting."; exit 0 ;;
             *) echo "Invalid option. Exiting."; exit 1 ;;
         esac

@@ -1,6 +1,35 @@
 # Observability Module
 # Contains: Loki forwarder Lambda, CloudWatch log groups, log subscriptions
 
+# ============================================================================
+# Local Variables for Log Subscriptions
+# ============================================================================
+
+locals {
+  # Map of log subscriptions for Loki forwarding
+  log_subscriptions = {
+    lambda = {
+      name_suffix    = "lambda"
+      log_group_name = aws_cloudwatch_log_group.bedrock_processor_logs.name
+      log_group_arn  = aws_cloudwatch_log_group.bedrock_processor_logs.arn
+    }
+    api_gateway = {
+      name_suffix    = "api-gateway"
+      log_group_name = var.api_gateway_log_group_name
+      log_group_arn  = var.api_gateway_log_group_arn
+    }
+    usda_mcp = {
+      name_suffix    = "usda-mcp"
+      log_group_name = aws_cloudwatch_log_group.usda_mcp_logs.name
+      log_group_arn  = aws_cloudwatch_log_group.usda_mcp_logs.arn
+    }
+  }
+}
+
+# ============================================================================
+# IAM and Lambda
+# ============================================================================
+
 # IAM role for Loki forwarder Lambda
 resource "aws_iam_role" "loki_forwarder_role" {
   name = "${var.project_name}-${var.environment}-loki-forwarder-role"
@@ -57,59 +86,23 @@ resource "aws_cloudwatch_log_group" "usda_mcp_logs" {
   retention_in_days = 14
 }
 
-# Permission for CloudWatch Logs to invoke the Loki forwarder (Lambda logs)
-resource "aws_lambda_permission" "allow_cloudwatch_logs_lambda" {
-  statement_id  = "AllowExecutionFromCloudWatchLogsLambda"
+# Permission for CloudWatch Logs to invoke the Loki forwarder (consolidated with for_each)
+resource "aws_lambda_permission" "allow_cloudwatch_logs" {
+  for_each      = local.log_subscriptions
+  statement_id  = "AllowExecutionFromCloudWatchLogs${title(replace(each.key, "_", ""))}"
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.loki_forwarder.function_name
   principal     = "logs.amazonaws.com"
-  source_arn    = "${aws_cloudwatch_log_group.bedrock_processor_logs.arn}:*"
+  source_arn    = "${each.value.log_group_arn}:*"
 }
 
-# Permission for CloudWatch Logs to invoke the Loki forwarder (API Gateway logs)
-resource "aws_lambda_permission" "allow_cloudwatch_logs_api_gateway" {
-  statement_id  = "AllowExecutionFromCloudWatchLogsAPIGateway"
-  action        = "lambda:InvokeFunction"
-  function_name = aws_lambda_function.loki_forwarder.function_name
-  principal     = "logs.amazonaws.com"
-  source_arn    = "${var.api_gateway_log_group_arn}:*"
-}
-
-# Permission for CloudWatch Logs to invoke the Loki forwarder (USDA MCP logs)
-resource "aws_lambda_permission" "allow_cloudwatch_logs_usda_mcp" {
-  statement_id  = "AllowExecutionFromCloudWatchLogsUSDAMCP"
-  action        = "lambda:InvokeFunction"
-  function_name = aws_lambda_function.loki_forwarder.function_name
-  principal     = "logs.amazonaws.com"
-  source_arn    = "${aws_cloudwatch_log_group.usda_mcp_logs.arn}:*"
-}
-
-# CloudWatch Logs subscription filter for Lambda logs
-resource "aws_cloudwatch_log_subscription_filter" "lambda_to_loki" {
-  name            = "${var.project_name}-${var.environment}-lambda-to-loki"
-  log_group_name  = aws_cloudwatch_log_group.bedrock_processor_logs.name
+# CloudWatch Logs subscription filters (consolidated with for_each)
+resource "aws_cloudwatch_log_subscription_filter" "to_loki" {
+  for_each        = local.log_subscriptions
+  name            = "${var.project_name}-${var.environment}-${each.value.name_suffix}-to-loki"
+  log_group_name  = each.value.log_group_name
   filter_pattern  = ""
   destination_arn = aws_lambda_function.loki_forwarder.arn
 
-  depends_on = [aws_lambda_permission.allow_cloudwatch_logs_lambda]
-}
-
-# CloudWatch Logs subscription filter for API Gateway logs
-resource "aws_cloudwatch_log_subscription_filter" "api_gateway_to_loki" {
-  name            = "${var.project_name}-${var.environment}-api-gateway-to-loki"
-  log_group_name  = var.api_gateway_log_group_name
-  filter_pattern  = ""
-  destination_arn = aws_lambda_function.loki_forwarder.arn
-
-  depends_on = [aws_lambda_permission.allow_cloudwatch_logs_api_gateway]
-}
-
-# CloudWatch Logs subscription filter for USDA MCP logs
-resource "aws_cloudwatch_log_subscription_filter" "usda_mcp_to_loki" {
-  name            = "${var.project_name}-${var.environment}-usda-mcp-to-loki"
-  log_group_name  = aws_cloudwatch_log_group.usda_mcp_logs.name
-  filter_pattern  = ""
-  destination_arn = aws_lambda_function.loki_forwarder.arn
-
-  depends_on = [aws_lambda_permission.allow_cloudwatch_logs_usda_mcp]
+  depends_on = [aws_lambda_permission.allow_cloudwatch_logs]
 }

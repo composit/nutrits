@@ -72,12 +72,6 @@ else
     echo "❌ Mock AI is not responding"
 fi
 
-if curl -sf http://localhost:8082/health > /dev/null 2>&1; then
-    echo "✓ Mock USDA is healthy (http://localhost:8082)"
-else
-    echo "❌ Mock USDA is not responding"
-fi
-
 # Test database connection
 if docker compose exec -T postgres pg_isready -U nutrits_user > /dev/null 2>&1; then
     echo "✓ PostgreSQL is healthy (localhost:5432)"

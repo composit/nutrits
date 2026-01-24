@@ -72,12 +72,6 @@ func NewRequest(ctx context.Context, event events.APIGatewayProxyRequest) (*http
 		}
 	}
 
-	// Store path parameters in context for handlers that need them
-	if len(event.PathParameters) > 0 {
-		ctx = context.WithValue(req.Context(), pathParamsKey, event.PathParameters)
-		req = req.WithContext(ctx)
-	}
-
 	return req, nil
 }
 
@@ -99,20 +93,6 @@ func buildQueryString(single map[string]string, multi map[string][]string) strin
 	}
 
 	return values.Encode()
-}
-
-// Context key for path parameters
-type contextKeyType string
-
-const pathParamsKey contextKeyType = "pathParams"
-
-// PathParam retrieves a path parameter from the request context.
-func PathParam(r *http.Request, name string) string {
-	params, ok := r.Context().Value(pathParamsKey).(map[string]string)
-	if !ok {
-		return ""
-	}
-	return params[name]
 }
 
 // ResponseRecorder captures HTTP response data for conversion to API Gateway format.

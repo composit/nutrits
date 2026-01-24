@@ -1,6 +1,7 @@
-.PHONY: help dev dev-up dev-down dev-restart dev-logs dev-status dev-clean dev-rebuild \
-        build server-build mcp-build ui-build test server-test lint server-lint ui-lint \
-        fmt deploy tf-plan tf-apply install-deps check-tools psql \
+.PHONY: help dev dev-up dev-down dev-restart dev-logs dev-logs-api dev-status dev-clean \
+        dev-rebuild dev-rebuild-api build server-build mcp-build ui-build ui-dev \
+        test server-test lint server-lint ui-lint fmt deploy tf-plan tf-apply \
+        install-deps check-tools psql clean \
         migrate migrate-dry-run migrate-new migrate-build migrate-mark-deployed
 
 # Default target
@@ -12,9 +13,11 @@ help:
 	@echo "  dev-down       - Stop all local services"
 	@echo "  dev-restart    - Restart all local services"
 	@echo "  dev-logs       - View logs from all services"
+	@echo "  dev-logs-api   - View logs from API server only"
 	@echo "  dev-status     - Check service health"
 	@echo "  dev-clean      - Stop services and remove volumes (deletes data!)"
 	@echo "  dev-rebuild    - Rebuild all containers"
+	@echo "  dev-rebuild-api - Rebuild and restart API server only"
 	@echo "  psql           - Connect to PostgreSQL database"
 	@echo ""
 	@echo "Build:"
@@ -46,6 +49,7 @@ help:
 	@echo "Setup:"
 	@echo "  install-deps   - Install all dependencies"
 	@echo "  check-tools    - Verify required tools are installed"
+	@echo "  clean          - Remove all build artifacts"
 
 # =============================================================================
 # Local Development

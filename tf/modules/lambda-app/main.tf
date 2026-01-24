@@ -2,6 +2,98 @@
 # Contains: Lambda functions, API Gateway, DynamoDB, and related IAM roles
 
 # ============================================================================
+# Local Variables for API Gateway CORS Configuration
+# ============================================================================
+
+locals {
+  # Map of API resources for CORS OPTIONS configuration
+  # Key: endpoint name, Value: { resource = resource reference, methods = allowed HTTP methods }
+  cors_endpoints = {
+    analyze_meal = {
+      resource_id = aws_api_gateway_resource.analyze_meal.id
+      methods     = "GET,OPTIONS,POST,PUT"
+    }
+    meals = {
+      resource_id = aws_api_gateway_resource.meals.id
+      methods     = "DELETE,GET,OPTIONS,POST,PUT"
+    }
+    meals_reanalyze = {
+      resource_id = aws_api_gateway_resource.meals_reanalyze.id
+      methods     = "OPTIONS,POST"
+    }
+    register = {
+      resource_id = aws_api_gateway_resource.register.id
+      methods     = "OPTIONS,POST"
+    }
+    login = {
+      resource_id = aws_api_gateway_resource.login.id
+      methods     = "OPTIONS,POST"
+    }
+    chat_meals = {
+      resource_id = aws_api_gateway_resource.chat_meals.id
+      methods     = "OPTIONS,POST"
+    }
+    job = {
+      resource_id = aws_api_gateway_resource.job_id.id
+      methods     = "GET,OPTIONS"
+    }
+    user_goals = {
+      resource_id = aws_api_gateway_resource.user_goals.id
+      methods     = "GET,PUT,OPTIONS"
+    }
+  }
+
+  # Map of actual API methods (non-OPTIONS) for method/integration responses
+  api_methods = {
+    analyze_meal_post = {
+      resource_id    = aws_api_gateway_resource.analyze_meal.id
+      method_ref     = aws_api_gateway_method.analyze_meal_post
+      integration_id = aws_api_gateway_integration.analyze_meal_integration.id
+    }
+    meals_get = {
+      resource_id    = aws_api_gateway_resource.meals.id
+      method_ref     = aws_api_gateway_method.meals_get
+      integration_id = aws_api_gateway_integration.meals_integration.id
+    }
+    meals_delete = {
+      resource_id    = aws_api_gateway_resource.meals.id
+      method_ref     = aws_api_gateway_method.meals_delete
+      integration_id = aws_api_gateway_integration.meals_delete_integration.id
+    }
+    register_post = {
+      resource_id    = aws_api_gateway_resource.register.id
+      method_ref     = aws_api_gateway_method.register_post
+      integration_id = aws_api_gateway_integration.register_integration.id
+    }
+    login_post = {
+      resource_id    = aws_api_gateway_resource.login.id
+      method_ref     = aws_api_gateway_method.login_post
+      integration_id = aws_api_gateway_integration.login_integration.id
+    }
+    chat_meals_post = {
+      resource_id    = aws_api_gateway_resource.chat_meals.id
+      method_ref     = aws_api_gateway_method.chat_meals_post
+      integration_id = aws_api_gateway_integration.chat_meals_integration.id
+    }
+    job_get = {
+      resource_id    = aws_api_gateway_resource.job_id.id
+      method_ref     = aws_api_gateway_method.job_get
+      integration_id = aws_api_gateway_integration.job_integration.id
+    }
+    user_goals_get = {
+      resource_id    = aws_api_gateway_resource.user_goals.id
+      method_ref     = aws_api_gateway_method.user_goals_get
+      integration_id = aws_api_gateway_integration.user_goals_get_integration.id
+    }
+    user_goals_put = {
+      resource_id    = aws_api_gateway_resource.user_goals.id
+      method_ref     = aws_api_gateway_method.user_goals_put
+      integration_id = aws_api_gateway_integration.user_goals_put_integration.id
+    }
+  }
+}
+
+# ============================================================================
 # DynamoDB Table for async job tracking
 # ============================================================================
 
@@ -544,149 +636,33 @@ resource "aws_lambda_permission" "api_gateway_lambda" {
   source_arn    = "${aws_api_gateway_rest_api.nutrits_api.execution_arn}/*/*"
 }
 
-# OPTIONS methods for CORS
-resource "aws_api_gateway_method" "analyze_meal_options" {
+# OPTIONS methods for CORS (consolidated with for_each)
+resource "aws_api_gateway_method" "cors_options" {
+  for_each      = local.cors_endpoints
   rest_api_id   = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id   = aws_api_gateway_resource.analyze_meal.id
+  resource_id   = each.value.resource_id
   http_method   = "OPTIONS"
   authorization = "NONE"
 }
 
-resource "aws_api_gateway_method" "meals_options" {
-  rest_api_id   = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id   = aws_api_gateway_resource.meals.id
-  http_method   = "OPTIONS"
-  authorization = "NONE"
-}
-
-resource "aws_api_gateway_method" "meals_reanalyze_options" {
-  rest_api_id   = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id   = aws_api_gateway_resource.meals_reanalyze.id
-  http_method   = "OPTIONS"
-  authorization = "NONE"
-}
-
-resource "aws_api_gateway_method" "register_options" {
-  rest_api_id   = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id   = aws_api_gateway_resource.register.id
-  http_method   = "OPTIONS"
-  authorization = "NONE"
-}
-
-resource "aws_api_gateway_method" "login_options" {
-  rest_api_id   = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id   = aws_api_gateway_resource.login.id
-  http_method   = "OPTIONS"
-  authorization = "NONE"
-}
-
-resource "aws_api_gateway_method" "chat_meals_options" {
-  rest_api_id   = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id   = aws_api_gateway_resource.chat_meals.id
-  http_method   = "OPTIONS"
-  authorization = "NONE"
-}
-
-resource "aws_api_gateway_method" "job_options" {
-  rest_api_id   = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id   = aws_api_gateway_resource.job_id.id
-  http_method   = "OPTIONS"
-  authorization = "NONE"
-}
-
-resource "aws_api_gateway_method" "user_goals_options" {
-  rest_api_id   = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id   = aws_api_gateway_resource.user_goals.id
-  http_method   = "OPTIONS"
-  authorization = "NONE"
-}
-
-# OPTIONS integrations (MOCK)
-resource "aws_api_gateway_integration" "analyze_meal_options_integration" {
+# OPTIONS integrations - MOCK type (consolidated with for_each)
+resource "aws_api_gateway_integration" "cors_options_integration" {
+  for_each    = local.cors_endpoints
   rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.analyze_meal.id
-  http_method = aws_api_gateway_method.analyze_meal_options.http_method
+  resource_id = each.value.resource_id
+  http_method = aws_api_gateway_method.cors_options[each.key].http_method
   type        = "MOCK"
   request_templates = {
     "application/json" = "{\"statusCode\": 200}"
   }
 }
 
-resource "aws_api_gateway_integration" "meals_options_integration" {
+# Method responses for OPTIONS (consolidated with for_each)
+resource "aws_api_gateway_method_response" "cors_options_response" {
+  for_each    = local.cors_endpoints
   rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.meals.id
-  http_method = aws_api_gateway_method.meals_options.http_method
-  type        = "MOCK"
-  request_templates = {
-    "application/json" = "{\"statusCode\": 200}"
-  }
-}
-
-resource "aws_api_gateway_integration" "meals_reanalyze_options_integration" {
-  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.meals_reanalyze.id
-  http_method = aws_api_gateway_method.meals_reanalyze_options.http_method
-  type        = "MOCK"
-  request_templates = {
-    "application/json" = "{\"statusCode\": 200}"
-  }
-}
-
-resource "aws_api_gateway_integration" "register_options_integration" {
-  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.register.id
-  http_method = aws_api_gateway_method.register_options.http_method
-  type        = "MOCK"
-  request_templates = {
-    "application/json" = "{\"statusCode\": 200}"
-  }
-}
-
-resource "aws_api_gateway_integration" "login_options_integration" {
-  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.login.id
-  http_method = aws_api_gateway_method.login_options.http_method
-  type        = "MOCK"
-  request_templates = {
-    "application/json" = "{\"statusCode\": 200}"
-  }
-}
-
-resource "aws_api_gateway_integration" "chat_meals_options_integration" {
-  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.chat_meals.id
-  http_method = aws_api_gateway_method.chat_meals_options.http_method
-  type        = "MOCK"
-  request_templates = {
-    "application/json" = "{\"statusCode\": 200}"
-  }
-}
-
-resource "aws_api_gateway_integration" "job_options_integration" {
-  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.job_id.id
-  http_method = aws_api_gateway_method.job_options.http_method
-  type        = "MOCK"
-  request_templates = {
-    "application/json" = "{\"statusCode\": 200}"
-  }
-}
-
-resource "aws_api_gateway_integration" "user_goals_options_integration" {
-  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.user_goals.id
-  http_method = aws_api_gateway_method.user_goals_options.http_method
-  type        = "MOCK"
-  request_templates = {
-    "application/json" = "{\"statusCode\": 200}"
-  }
-}
-
-# Method responses for OPTIONS
-resource "aws_api_gateway_method_response" "analyze_meal_options_response" {
-  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.analyze_meal.id
-  http_method = aws_api_gateway_method.analyze_meal_options.http_method
+  resource_id = each.value.resource_id
+  http_method = aws_api_gateway_method.cors_options[each.key].http_method
   status_code = "200"
   response_parameters = {
     "method.response.header.Access-Control-Allow-Headers" = true
@@ -695,183 +671,16 @@ resource "aws_api_gateway_method_response" "analyze_meal_options_response" {
   }
 }
 
-resource "aws_api_gateway_method_response" "meals_options_response" {
+# Integration responses for OPTIONS (consolidated with for_each)
+resource "aws_api_gateway_integration_response" "cors_options_integration_response" {
+  for_each    = local.cors_endpoints
   rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.meals.id
-  http_method = aws_api_gateway_method.meals_options.http_method
-  status_code = "200"
-  response_parameters = {
-    "method.response.header.Access-Control-Allow-Headers" = true
-    "method.response.header.Access-Control-Allow-Methods" = true
-    "method.response.header.Access-Control-Allow-Origin"  = true
-  }
-}
-
-resource "aws_api_gateway_method_response" "meals_reanalyze_options_response" {
-  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.meals_reanalyze.id
-  http_method = aws_api_gateway_method.meals_reanalyze_options.http_method
-  status_code = "200"
-  response_parameters = {
-    "method.response.header.Access-Control-Allow-Headers" = true
-    "method.response.header.Access-Control-Allow-Methods" = true
-    "method.response.header.Access-Control-Allow-Origin"  = true
-  }
-}
-
-resource "aws_api_gateway_method_response" "register_options_response" {
-  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.register.id
-  http_method = aws_api_gateway_method.register_options.http_method
-  status_code = "200"
-  response_parameters = {
-    "method.response.header.Access-Control-Allow-Headers" = true
-    "method.response.header.Access-Control-Allow-Methods" = true
-    "method.response.header.Access-Control-Allow-Origin"  = true
-  }
-}
-
-resource "aws_api_gateway_method_response" "login_options_response" {
-  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.login.id
-  http_method = aws_api_gateway_method.login_options.http_method
-  status_code = "200"
-  response_parameters = {
-    "method.response.header.Access-Control-Allow-Headers" = true
-    "method.response.header.Access-Control-Allow-Methods" = true
-    "method.response.header.Access-Control-Allow-Origin"  = true
-  }
-}
-
-resource "aws_api_gateway_method_response" "chat_meals_options_response" {
-  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.chat_meals.id
-  http_method = aws_api_gateway_method.chat_meals_options.http_method
-  status_code = "200"
-  response_parameters = {
-    "method.response.header.Access-Control-Allow-Headers" = true
-    "method.response.header.Access-Control-Allow-Methods" = true
-    "method.response.header.Access-Control-Allow-Origin"  = true
-  }
-}
-
-resource "aws_api_gateway_method_response" "job_options_response" {
-  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.job_id.id
-  http_method = aws_api_gateway_method.job_options.http_method
-  status_code = "200"
-  response_parameters = {
-    "method.response.header.Access-Control-Allow-Headers" = true
-    "method.response.header.Access-Control-Allow-Methods" = true
-    "method.response.header.Access-Control-Allow-Origin"  = true
-  }
-}
-
-resource "aws_api_gateway_method_response" "user_goals_options_response" {
-  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.user_goals.id
-  http_method = aws_api_gateway_method.user_goals_options.http_method
-  status_code = "200"
-  response_parameters = {
-    "method.response.header.Access-Control-Allow-Headers" = true
-    "method.response.header.Access-Control-Allow-Methods" = true
-    "method.response.header.Access-Control-Allow-Origin"  = true
-  }
-}
-
-# Integration responses for OPTIONS
-resource "aws_api_gateway_integration_response" "analyze_meal_options_integration_response" {
-  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.analyze_meal.id
-  http_method = aws_api_gateway_method.analyze_meal_options.http_method
-  status_code = aws_api_gateway_method_response.analyze_meal_options_response.status_code
+  resource_id = each.value.resource_id
+  http_method = aws_api_gateway_method.cors_options[each.key].http_method
+  status_code = aws_api_gateway_method_response.cors_options_response[each.key].status_code
   response_parameters = {
     "method.response.header.Access-Control-Allow-Headers" = "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Correlation-ID'"
-    "method.response.header.Access-Control-Allow-Methods" = "'GET,OPTIONS,POST,PUT'"
-    "method.response.header.Access-Control-Allow-Origin"  = "'${var.cors_allowed_origin}'"
-  }
-}
-
-resource "aws_api_gateway_integration_response" "meals_options_integration_response" {
-  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.meals.id
-  http_method = aws_api_gateway_method.meals_options.http_method
-  status_code = aws_api_gateway_method_response.meals_options_response.status_code
-  response_parameters = {
-    "method.response.header.Access-Control-Allow-Headers" = "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Correlation-ID'"
-    "method.response.header.Access-Control-Allow-Methods" = "'DELETE,GET,OPTIONS,POST,PUT'"
-    "method.response.header.Access-Control-Allow-Origin"  = "'${var.cors_allowed_origin}'"
-  }
-}
-
-resource "aws_api_gateway_integration_response" "meals_reanalyze_options_integration_response" {
-  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.meals_reanalyze.id
-  http_method = aws_api_gateway_method.meals_reanalyze_options.http_method
-  status_code = aws_api_gateway_method_response.meals_reanalyze_options_response.status_code
-  response_parameters = {
-    "method.response.header.Access-Control-Allow-Headers" = "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Correlation-ID'"
-    "method.response.header.Access-Control-Allow-Methods" = "'OPTIONS,POST'"
-    "method.response.header.Access-Control-Allow-Origin"  = "'${var.cors_allowed_origin}'"
-  }
-}
-
-resource "aws_api_gateway_integration_response" "register_options_integration_response" {
-  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.register.id
-  http_method = aws_api_gateway_method.register_options.http_method
-  status_code = aws_api_gateway_method_response.register_options_response.status_code
-  response_parameters = {
-    "method.response.header.Access-Control-Allow-Headers" = "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Correlation-ID'"
-    "method.response.header.Access-Control-Allow-Methods" = "'OPTIONS,POST'"
-    "method.response.header.Access-Control-Allow-Origin"  = "'${var.cors_allowed_origin}'"
-  }
-}
-
-resource "aws_api_gateway_integration_response" "login_options_integration_response" {
-  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.login.id
-  http_method = aws_api_gateway_method.login_options.http_method
-  status_code = aws_api_gateway_method_response.login_options_response.status_code
-  response_parameters = {
-    "method.response.header.Access-Control-Allow-Headers" = "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Correlation-ID'"
-    "method.response.header.Access-Control-Allow-Methods" = "'OPTIONS,POST'"
-    "method.response.header.Access-Control-Allow-Origin"  = "'${var.cors_allowed_origin}'"
-  }
-}
-
-resource "aws_api_gateway_integration_response" "chat_meals_options_integration_response" {
-  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.chat_meals.id
-  http_method = aws_api_gateway_method.chat_meals_options.http_method
-  status_code = aws_api_gateway_method_response.chat_meals_options_response.status_code
-  response_parameters = {
-    "method.response.header.Access-Control-Allow-Headers" = "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Correlation-ID'"
-    "method.response.header.Access-Control-Allow-Methods" = "'OPTIONS,POST'"
-    "method.response.header.Access-Control-Allow-Origin"  = "'${var.cors_allowed_origin}'"
-  }
-}
-
-resource "aws_api_gateway_integration_response" "job_options_integration_response" {
-  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.job_id.id
-  http_method = aws_api_gateway_method.job_options.http_method
-  status_code = aws_api_gateway_method_response.job_options_response.status_code
-  response_parameters = {
-    "method.response.header.Access-Control-Allow-Headers" = "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Correlation-ID'"
-    "method.response.header.Access-Control-Allow-Methods" = "'GET,OPTIONS'"
-    "method.response.header.Access-Control-Allow-Origin"  = "'${var.cors_allowed_origin}'"
-  }
-}
-
-resource "aws_api_gateway_integration_response" "user_goals_options_integration_response" {
-  rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
-  resource_id = aws_api_gateway_resource.user_goals.id
-  http_method = aws_api_gateway_method.user_goals_options.http_method
-  status_code = aws_api_gateway_method_response.user_goals_options_response.status_code
-  response_parameters = {
-    "method.response.header.Access-Control-Allow-Headers" = "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Correlation-ID'"
-    "method.response.header.Access-Control-Allow-Methods" = "'GET,PUT,OPTIONS'"
+    "method.response.header.Access-Control-Allow-Methods" = "'${each.value.methods}'"
     "method.response.header.Access-Control-Allow-Origin"  = "'${var.cors_allowed_origin}'"
   }
 }
@@ -1070,6 +879,7 @@ resource "aws_api_gateway_integration_response" "user_goals_put_integration_resp
 # API Deployment and Stage
 resource "aws_api_gateway_deployment" "nutrits_deployment" {
   depends_on = [
+    # Main API integrations
     aws_api_gateway_integration.analyze_meal_integration,
     aws_api_gateway_integration.meals_integration,
     aws_api_gateway_integration.meals_delete_integration,
@@ -1080,21 +890,15 @@ resource "aws_api_gateway_deployment" "nutrits_deployment" {
     aws_api_gateway_integration.job_integration,
     aws_api_gateway_integration.user_goals_get_integration,
     aws_api_gateway_integration.user_goals_put_integration,
-    # OPTIONS integrations for CORS
-    aws_api_gateway_integration.analyze_meal_options_integration,
-    aws_api_gateway_integration.meals_options_integration,
-    aws_api_gateway_integration.meals_reanalyze_options_integration,
-    aws_api_gateway_integration.register_options_integration,
-    aws_api_gateway_integration.login_options_integration,
-    aws_api_gateway_integration.chat_meals_options_integration,
-    aws_api_gateway_integration.job_options_integration,
-    aws_api_gateway_integration.user_goals_options_integration,
+    # CORS OPTIONS integrations (consolidated)
+    aws_api_gateway_integration.cors_options_integration,
   ]
 
   rest_api_id = aws_api_gateway_rest_api.nutrits_api.id
 
   triggers = {
     redeployment = sha1(jsonencode([
+      # API resources
       aws_api_gateway_resource.analyze_meal.id,
       aws_api_gateway_resource.meals.id,
       aws_api_gateway_resource.meals_reanalyze.id,
@@ -1105,6 +909,7 @@ resource "aws_api_gateway_deployment" "nutrits_deployment" {
       aws_api_gateway_resource.job_id.id,
       aws_api_gateway_resource.user.id,
       aws_api_gateway_resource.user_goals.id,
+      # Main API methods
       aws_api_gateway_method.analyze_meal_post.id,
       aws_api_gateway_method.meals_get.id,
       aws_api_gateway_method.meals_delete.id,
@@ -1115,15 +920,8 @@ resource "aws_api_gateway_deployment" "nutrits_deployment" {
       aws_api_gateway_method.job_get.id,
       aws_api_gateway_method.user_goals_get.id,
       aws_api_gateway_method.user_goals_put.id,
-      # OPTIONS methods for CORS preflight
-      aws_api_gateway_method.analyze_meal_options.id,
-      aws_api_gateway_method.meals_options.id,
-      aws_api_gateway_method.meals_reanalyze_options.id,
-      aws_api_gateway_method.register_options.id,
-      aws_api_gateway_method.login_options.id,
-      aws_api_gateway_method.chat_meals_options.id,
-      aws_api_gateway_method.job_options.id,
-      aws_api_gateway_method.user_goals_options.id,
+      # CORS OPTIONS methods (consolidated - use values to get all IDs)
+      [for k, v in aws_api_gateway_method.cors_options : v.id],
     ]))
   }
 
