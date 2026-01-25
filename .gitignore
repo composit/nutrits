@@ -58,3 +58,8 @@ docker-compose.override.yml
 # Local development
 dev/.env
 server/test-build
+
+# Go test coverage
+coverage.out
+*.coverprofile
+
