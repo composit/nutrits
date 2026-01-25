@@ -67,11 +67,11 @@ output "database_access_instructions" {
 output "deployment_info" {
   description = "Deployment information"
   value = {
-    environment     = var.environment
-    frontend_url    = module.frontend.website_url
-    api_url         = module.app.api_gateway_url
-    s3_bucket       = module.frontend.s3_bucket_name
-    cloudfront_id   = module.frontend.cloudfront_distribution_id
-    db_schema       = var.db_schema
+    environment   = var.environment
+    frontend_url  = module.frontend.website_url
+    api_url       = module.app.api_gateway_url
+    s3_bucket     = module.frontend.s3_bucket_name
+    cloudfront_id = module.frontend.cloudfront_distribution_id
+    db_schema     = var.db_schema
   }
 }

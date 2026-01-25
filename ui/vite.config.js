@@ -11,5 +11,10 @@ export default defineConfig({
   },
   define: {
     __VUE_PROD_DEVTOOLS__: false
+  },
+  test: {
+    environment: 'happy-dom',
+    globals: true,
+    include: ['src/**/*.{test,spec}.{js,ts}']
   }
 })
