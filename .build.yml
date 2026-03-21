@@ -14,7 +14,7 @@ secrets:
   #   aws ssm get-parameter --name /nutrits/ci/deploy/secret-access-key --with-decryption
   - 78afc3f5-8a05-4894-9819-a3230edfb8be
   # ssh key
-  - 41399742-ee6c-47a8-ba58-6eba82d48f74
+  - ff9bdfd3-cf9a-41e5-bd34-0b5ca3771686
 environment:
   ARTIFACT_BUCKET: nutrits-artifacts
   AWS_DEFAULT_REGION: us-east-1
