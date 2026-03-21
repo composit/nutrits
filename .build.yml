@@ -22,7 +22,9 @@ environment:
 tasks:
   - determine-env: |
       cd nutrits
-      branch="$(git rev-parse --abbrev-ref HEAD)"
+      # GIT_REF is set by git.sr.ht (e.g. refs/heads/staging)
+      branch="${GIT_REF#refs/heads/}"
+      echo "Detected branch: $branch"
       case "$branch" in
         main)    env=prod ;;
         staging) env=staging ;;
