@@ -6,13 +6,15 @@ packages:
   - nodejs
   - npm
 sources:
-  - https://git.sr.ht/~mr_mattr/nutrits
+  - git@git.sr.ht:~mr_mattr/nutrits
 secrets:
   # ~/.aws/credentials — nutrits-ci-deploy IAM user
   # Create at https://builds.sr.ht/secrets with credentials from:
   #   aws ssm get-parameter --name /nutrits/ci/deploy/access-key-id --with-decryption
   #   aws ssm get-parameter --name /nutrits/ci/deploy/secret-access-key --with-decryption
   - 78afc3f5-8a05-4894-9819-a3230edfb8be
+  # ssh key
+  - 41399742-ee6c-47a8-ba58-6eba82d48f74
 environment:
   ARTIFACT_BUCKET: nutrits-artifacts
   AWS_DEFAULT_REGION: us-east-1
