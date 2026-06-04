@@ -61,12 +61,22 @@ func (h *MealsHandler) AnalyzeMeal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	userID := middleware.GetUserID(ctx)
+
+	if mealReq.ImageS3Key != "" {
+		if !ownsKey(mealReq.ImageS3Key, userID) {
+			logger.Warn("analyze-meal rejected: image_s3_key not owned by caller",
+				"s3_key", mealReq.ImageS3Key, "user_id", userID)
+			Error(w, http.StatusBadRequest, "Invalid image_s3_key")
+			return
+		}
+	}
+
 	if mealReq.EatenAt.IsZero() {
 		mealReq.EatenAt = time.Now()
 		logger.Info("No eaten_at provided, using current time")
 	}
 
-	userID := middleware.GetUserID(ctx)
 	correlationID := middleware.GetCorrelationID(ctx)
 
 	logger.Info("Meal description received",
@@ -75,7 +85,7 @@ func (h *MealsHandler) AnalyzeMeal(w http.ResponseWriter, r *http.Request) {
 		"user_id", userID)
 
 	// Insert meal immediately with pending status - this ensures durability
-	mealID, err := h.mealsStore.InsertPending(userID, correlationID, mealReq.Description, mealReq.EatenAt)
+	mealID, err := h.mealsStore.InsertPendingWithImage(ctx, userID, correlationID, mealReq.Description, mealReq.ImageS3Key, mealReq.EatenAt)
 	if err != nil {
 		logger.Error("Failed to insert pending meal", "error", err)
 		Error(w, http.StatusInternalServerError, "Failed to create meal")
