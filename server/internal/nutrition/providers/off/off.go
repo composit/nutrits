@@ -114,7 +114,10 @@ func (c *Client) Search(ctx context.Context, logger *slog.Logger, query string, 
 	if max <= 0 {
 		max = 3
 	}
-	u, _ := url.Parse(c.cfg.SearchBaseURL + "/search")
+	u, err := url.Parse(c.cfg.SearchBaseURL + "/search")
+	if err != nil {
+		return nil, fmt.Errorf("off: bad SearchBaseURL: %w", err)
+	}
 	q := u.Query()
 	q.Set("q", query)
 	q.Set("page_size", strconv.Itoa(max))

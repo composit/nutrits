@@ -85,6 +85,10 @@ func TestBarcode_Hit(t *testing.T) {
 	if got.Nutrition.FiberG != nil {
 		t.Errorf("FiberG: expected nil (not in fixture), got %v", *got.Nutrition.FiberG)
 	}
+
+	if got.Brand != "Nutella, Yum yum" {
+		t.Errorf("Brand=%q want %q", got.Brand, "Nutella, Yum yum")
+	}
 }
 
 func TestBarcode_NotFound(t *testing.T) {
@@ -126,6 +130,12 @@ func TestSearch_Hit(t *testing.T) {
 	if got[0].Source != nutrition.SourceOFF {
 		t.Errorf("source=%q", got[0].Source)
 	}
+
+	if got[0].Brand != "Chicken Breast" {
+		t.Errorf("Brand[0]=%q want %q", got[0].Brand, "Chicken Breast")
+	}
+
+	approxEqual(t, "Kcal", got[0].Nutrition.Kcal, 181.0, 0.5)
 }
 
 func TestSearch_NoMatch(t *testing.T) {
