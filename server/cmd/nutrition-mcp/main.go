@@ -182,6 +182,7 @@ func extractStringParam(req bedrockRequest, name string) string {
 }
 
 func extractIntParam(req bedrockRequest, name string, def int) int {
+	// Format 1: lowercase "content" with "properties" array.
 	if v := propertyValue(req.RequestBody, name); v != nil {
 		switch x := v.(type) {
 		case float64:
@@ -190,6 +191,33 @@ func extractIntParam(req bedrockRequest, name string, def int) int {
 			return x
 		}
 	}
+
+	// Format 2: PascalCase "Content" with [{Name, Value}] array.
+	if content, ok := req.RequestBody["Content"]; ok {
+		for _, raw := range content {
+			if params, ok := raw.([]any); ok {
+				for _, p := range params {
+					if pm, ok := p.(map[string]any); ok {
+						if n, _ := pm["Name"].(string); n == name {
+							switch x := pm["Value"].(type) {
+							case float64:
+								return int(x)
+							case int:
+								return x
+							case string:
+								var i int
+								if _, err := fmt.Sscanf(x, "%d", &i); err == nil {
+									return i
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Fallback: top-level Parameters list.
 	for _, p := range req.Parameters {
 		if p.Name == name {
 			var i int
@@ -291,6 +319,9 @@ func loadFSSecret(ctx context.Context, awsCfg aws.Config, arn string) (string, s
 	}
 	if err := json.Unmarshal([]byte(*out.SecretString), &s); err != nil {
 		return "", "", err
+	}
+	if s.ClientID == "" || s.ClientSecret == "" {
+		return "", "", errors.New("missing client_id or client_secret in secret payload")
 	}
 	return s.ClientID, s.ClientSecret, nil
 }

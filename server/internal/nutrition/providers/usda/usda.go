@@ -84,11 +84,11 @@ func (c *Client) LookupBarcode(ctx context.Context, logger *slog.Logger, barcode
 	if err != nil {
 		return nil, fmt.Errorf("usda: bad base url: %w", err)
 	}
-	q := u.Query()
-	q.Set("query", barcode)
-	q.Set("pageSize", "1")
-	q.Set("dataType", "Branded")
-	u.RawQuery = q.Encode()
+	u.RawQuery = (url.Values{
+		"query":    {barcode},
+		"pageSize": {"5"},
+		"dataType": {"Branded"},
+	}).Encode()
 
 	var sr rawSearchResp
 	if err := c.do(ctx, logger, "GET", u.String(), &sr); err != nil {

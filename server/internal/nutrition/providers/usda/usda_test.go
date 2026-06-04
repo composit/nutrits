@@ -245,6 +245,43 @@ func TestLookupBarcode_NoMatch(t *testing.T) {
 	}
 }
 
+func TestLookupBarcode_MatchOnSecondRanking(t *testing.T) {
+	t.Parallel()
+
+	const targetBarcode = "00016000275287"
+
+	// Search returns 2 results: first has a different gtinUpc (won't match),
+	// second has the target barcode.
+	const searchBody = `{"foods":[` +
+		`{"fdcId":9999001,"description":"Some Other Cereal","dataType":"Branded","gtinUpc":"000000000000"},` +
+		`{"fdcId":2517161,"description":"Cheerios Cereal","dataType":"Branded","gtinUpc":"` + targetBarcode + `"}` +
+		`]}`
+
+	detail := mustRead(t, "testdata/food_branded_cheerios_detail.json")
+
+	srv := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/foods/search") {
+			_, _ = w.Write([]byte(searchBody))
+			return
+		}
+		// Both fdcIds use the same detail fixture; we only care about the one
+		// that follows a match on gtinUpc.
+		_, _ = w.Write(detail)
+	})
+
+	c := usda.NewClient(usda.Config{BaseURL: srv.URL, APIKey: "k", Timeout: time.Second})
+	result, err := c.LookupBarcode(context.Background(), quietLogger(), targetBarcode)
+	if err != nil {
+		t.Fatalf("LookupBarcode: %v", err)
+	}
+	if result == nil {
+		t.Fatal("expected non-nil result when target barcode is second in ranking")
+	}
+	if result.Barcode != targetBarcode {
+		t.Errorf("Barcode=%q want %q", result.Barcode, targetBarcode)
+	}
+}
+
 func TestLookupBarcode_Empty(t *testing.T) {
 	t.Parallel()
 

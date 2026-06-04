@@ -193,6 +193,52 @@ func TestHandleRequest_PascalCaseRequestBody(t *testing.T) {
 	}
 }
 
+// recordingProvider records the max argument received by Search.
+type recordingProvider struct {
+	src     nutrition.Source
+	lastMax int
+}
+
+func (r *recordingProvider) Source() nutrition.Source { return r.src }
+func (r *recordingProvider) Search(_ context.Context, _ *slog.Logger, _ string, _ nutrition.Hint, max int) ([]nutrition.NormalizedFood, error) {
+	r.lastMax = max
+	return []nutrition.NormalizedFood{*highApple(r.src)}, nil
+}
+func (r *recordingProvider) LookupBarcode(_ context.Context, _ *slog.Logger, _ string) (*nutrition.NormalizedFood, error) {
+	return nil, nil
+}
+
+func TestHandleRequest_PascalCase_MaxResultsHonored(t *testing.T) {
+	t.Parallel()
+	rec := &recordingProvider{src: nutrition.SourceUSDA}
+	router := nutrition.NewRouter(nutrition.RouterConfig{USDA: rec})
+	h := &handler{router: router, logger: ql()}
+
+	// Send maxResults in PascalCase Format 2 with a non-default value of 7.
+	req := bedrockRequest{
+		APIPath:    "/search",
+		HTTPMethod: "POST",
+		RequestBody: map[string]map[string]any{
+			"Content": {
+				"application/json": []any{
+					map[string]any{"Name": "query", "Value": "apple"},
+					map[string]any{"Name": "maxResults", "Value": "7"},
+				},
+			},
+		},
+	}
+	resp, err := h.handle(context.Background(), req)
+	if err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	if resp.Response.HTTPStatusCode != 200 {
+		t.Fatalf("status=%d body=%s", resp.Response.HTTPStatusCode, resp.Response.ResponseBody["application/json"].Body)
+	}
+	if rec.lastMax != 7 {
+		t.Errorf("router received max=%d, want 7", rec.lastMax)
+	}
+}
+
 // fakeDDB is a minimal DynamoAPI implementation for cache testing.
 type fakeDDB struct {
 	store   map[string]string // key → JSON
@@ -303,5 +349,13 @@ func TestHandleRequest_HighConfidenceResultIsCached(t *testing.T) {
 	// A high-confidence result should have triggered PutBarcode.
 	if len(fd.putKeys) == 0 {
 		t.Error("expected PutBarcode to be called for high-confidence result, but no puts recorded")
+	}
+	if fd.putKeys[0] != "barcode:1234567890" {
+		t.Errorf("cache key = %q, want %q", fd.putKeys[0], "barcode:1234567890")
+	}
+	// Round-trip the stored JSON to confirm it is well-formed.
+	var stored nutrition.BarcodeResponse
+	if err := json.Unmarshal([]byte(fd.store["barcode:1234567890"]), &stored); err != nil {
+		t.Errorf("stored cache value is not valid BarcodeResponse JSON: %v", err)
 	}
 }
