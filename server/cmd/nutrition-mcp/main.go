@@ -82,8 +82,11 @@ func (h *handler) barcode(ctx context.Context, req bedrockRequest) (bedrockRespo
 	if barcode == "" {
 		return makeResp(req, http.StatusBadRequest, `{"error":"barcode required"}`), nil
 	}
+	h.logger.Info("nutrition barcode lookup", "barcode", barcode)
 	if h.cache != nil {
-		if cached, ok, err := h.cache.GetBarcode(ctx, h.logger, barcode); err == nil && ok {
+		if cached, ok, err := h.cache.GetBarcode(ctx, h.logger, barcode); err != nil {
+			h.logger.Warn("nutrition cache get failed; falling through to router", "key_kind", "barcode", "error", err)
+		} else if ok {
 			body, _ := json.Marshal(cached)
 			return makeResp(req, http.StatusOK, string(body)), nil
 		}
@@ -107,8 +110,11 @@ func (h *handler) search(ctx context.Context, req bedrockRequest) (bedrockRespon
 	}
 	hint := nutrition.Hint(extractStringParam(req, "hint"))
 	max := extractIntParam(req, "maxResults", 3)
+	h.logger.Info("nutrition name search", "query", query, "hint", string(hint), "max_results", max)
 	if h.cache != nil {
-		if cached, ok, err := h.cache.GetSearch(ctx, h.logger, query, hint); err == nil && ok {
+		if cached, ok, err := h.cache.GetSearch(ctx, h.logger, query, hint); err != nil {
+			h.logger.Warn("nutrition cache get failed; falling through to router", "key_kind", "search", "error", err)
+		} else if ok {
 			body, _ := json.Marshal(cached)
 			return makeResp(req, http.StatusOK, string(body)), nil
 		}

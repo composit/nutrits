@@ -90,7 +90,7 @@ func (r *Router) SearchByName(ctx context.Context, logger *slog.Logger, query st
 
 		results, err := r.callSearch(ctx, logger, p, query, hint, max)
 		if err != nil {
-			logger.Warn("nutrition: provider error in search; falling through", "provider", p.Source(), "error", err)
+			logger.Warn("nutrition: provider error in search; falling through", "provider", p.Source(), "query", query, "error", err)
 			continue
 		}
 
@@ -163,7 +163,7 @@ func (r *Router) LookupByBarcode(ctx context.Context, logger *slog.Logger, barco
 		tried = append(tried, p.Source())
 		result, err := r.callBarcode(ctx, logger, p, barcode)
 		if err != nil {
-			logger.Warn("nutrition: provider error in barcode; falling through", "provider", p.Source(), "error", err)
+			logger.Warn("nutrition: provider error in barcode; falling through", "provider", p.Source(), "barcode", barcode, "error", err)
 			continue
 		}
 		if result == nil {
