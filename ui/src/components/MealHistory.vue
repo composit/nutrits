@@ -51,6 +51,14 @@
                 <span class="time-value">{{ formatMealTime(meal.eaten_at) }}</span>
               </td>
               <td class="col-description">
+                <img
+                  v-if="meal.image_s3_key"
+                  :src="imageUrls[meal.id] || ''"
+                  alt="meal photo"
+                  class="meal-thumb"
+                  loading="lazy"
+                  @click.stop="openLightbox(meal.id)"
+                />
                 <span class="status-icon" v-if="getMealStatusIcon(meal.status)">
                   {{ getMealStatusIcon(meal.status) }}
                 </span>
@@ -127,12 +135,16 @@
         </tbody>
       </table>
     </div>
+
+    <div v-if="lightboxUrl" class="meal-lightbox" @click="closeLightbox">
+      <img :src="lightboxUrl" alt="meal photo full size" />
+    </div>
   </div>
 </template>
 
 <script>
-import { ref } from 'vue'
-import { deleteMeal, reanalyzeMeal } from '../services/api'
+import { ref, watch } from 'vue'
+import { deleteMeal, reanalyzeMeal, getMealImageUrl } from '../services/api'
 
 export default {
   name: 'MealHistory',
@@ -153,6 +165,28 @@ export default {
   emits: ['refresh', 'meal-deleted', 'meal-reanalyzed'],
   setup(props, { emit }) {
     const expandedMealId = ref(null)
+
+    const imageUrls = ref({})  // meal.id -> presigned URL
+    const lightboxUrl = ref('')
+
+    watch(() => props.meals, async (newMeals) => {
+      if (!Array.isArray(newMeals)) return
+      for (const m of newMeals) {
+        if (m.image_s3_key && !imageUrls.value[m.id]) {
+          try {
+            const url = await getMealImageUrl(m.id)
+            imageUrls.value = { ...imageUrls.value, [m.id]: url }
+          } catch (_e) {
+            // best-effort; broken thumbnail acceptable
+          }
+        }
+      }
+    }, { immediate: true, deep: false })
+
+    const openLightbox = (mealId) => {
+      lightboxUrl.value = imageUrls.value[mealId] || ''
+    }
+    const closeLightbox = () => { lightboxUrl.value = '' }
 
     const toggleExpand = (mealId) => {
       expandedMealId.value = expandedMealId.value === mealId ? null : mealId
@@ -261,7 +295,11 @@ export default {
       handleReanalyze,
       isReanalyzing,
       getMealStatusClass,
-      getMealStatusIcon
+      getMealStatusIcon,
+      imageUrls,
+      lightboxUrl,
+      openLightbox,
+      closeLightbox
     }
   }
 }
@@ -650,6 +688,19 @@ export default {
   font-size: 0.75rem;
   color: #888;
 }
+
+.meal-thumb {
+  width: 64px; height: 64px; object-fit: cover;
+  border-radius: 8px; cursor: pointer; margin-right: 0.75rem;
+  vertical-align: middle;
+}
+
+.meal-lightbox {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.85);
+  display: flex; align-items: center; justify-content: center; z-index: 9999;
+}
+
+.meal-lightbox img { max-width: 90vw; max-height: 90vh; border-radius: 8px; }
 
 @media (max-width: 768px) {
   .history-header {
