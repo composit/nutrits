@@ -152,10 +152,13 @@ const pollForJobCompletion = async (jobId, onProgress) => {
  * @returns {Promise} - Immediate response with meal_id and job_id
  */
 export const submitMealForAnalysis = async (mealData) => {
-  const requestData = typeof mealData === 'string'
-    ? { description: mealData.trim() }
-    : { description: mealData.description.trim(), eaten_at: mealData.eaten_at }
-
+  if (typeof mealData === 'string') {
+    return api.post('/analyze-meal', { description: mealData.trim() })
+  }
+  const requestData = { description: mealData.description.trim(), eaten_at: mealData.eaten_at }
+  if (mealData.image_s3_key) {
+    requestData.image_s3_key = mealData.image_s3_key
+  }
   return api.post('/analyze-meal', requestData)
 }
 
@@ -306,6 +309,56 @@ export const getUserGoals = () => {
  */
 export const updateUserGoals = (goals) => {
   return api.put('/user/goals', { goals })
+}
+
+/**
+ * Request a presigned S3 PUT URL for a meal image.
+ * @param {{ contentType: string, contentLength: number }} req
+ * @returns {Promise<{ s3_key: string, upload_url: string, required_headers: Object<string,string> }>}
+ */
+export const requestMealImageUpload = async ({ contentType, contentLength }) => {
+  const { data } = await api.post('/uploads/meal-image', {
+    content_type: contentType,
+    content_length: contentLength,
+  })
+  return data
+}
+
+/**
+ * Upload the image file directly to S3 via the presigned URL.
+ * Uses fetch (not the api axios instance) to avoid sending auth/correlation headers to S3.
+ */
+export const uploadMealImage = async (uploadUrl, requiredHeaders, file) => {
+  const resp = await fetch(uploadUrl, {
+    method: 'PUT',
+    headers: requiredHeaders,
+    body: file,
+  })
+  if (!resp.ok) {
+    throw new Error(`S3 upload failed: ${resp.status} ${resp.statusText}`)
+  }
+}
+
+/**
+ * Ask the server to describe the uploaded image using the vision model.
+ * @param {{ s3Key: string, userText?: string }} req
+ * @returns {Promise<string>} description
+ */
+export const describeMealImage = async ({ s3Key, userText = '' }) => {
+  const { data } = await api.post('/describe-meal-image', {
+    s3_key: s3Key,
+    user_text: userText,
+  })
+  return data.description
+}
+
+/**
+ * Get a presigned GET URL for an existing meal's image.
+ * @returns {Promise<string>} url
+ */
+export const getMealImageUrl = async (mealId) => {
+  const { data } = await api.get(`/meals/${mealId}/image-url`)
+  return data.url
 }
 
 export default api
