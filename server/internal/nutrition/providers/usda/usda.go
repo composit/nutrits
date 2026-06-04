@@ -76,6 +76,41 @@ type rawFoodDetail struct {
 // Source identifies this provider so Search/LookupBarcode together satisfy nutrition.Provider.
 func (c *Client) Source() nutrition.Source { return nutrition.SourceUSDA }
 
+// LookupBarcode searches the USDA FDC database by GTIN/UPC barcode.
+// USDA branded foods carry a gtinUpc field; we use it as the search query
+// with a Branded dataType filter. Returns nil, nil if no match is found.
+func (c *Client) LookupBarcode(ctx context.Context, logger *slog.Logger, barcode string) (*nutrition.NormalizedFood, error) {
+	u, err := url.Parse(c.cfg.BaseURL + "/foods/search")
+	if err != nil {
+		return nil, fmt.Errorf("usda: bad base url: %w", err)
+	}
+	q := u.Query()
+	q.Set("query", barcode)
+	q.Set("pageSize", "1")
+	q.Set("dataType", "Branded")
+	u.RawQuery = q.Encode()
+
+	var sr rawSearchResp
+	if err := c.do(ctx, logger, "GET", u.String(), &sr); err != nil {
+		return nil, err
+	}
+
+	// USDA search returns results matching the query but doesn't filter strictly
+	// by GTIN; we look for an exact barcode match in the result set.
+	for _, f := range sr.Foods {
+		if f.GTINUPC != barcode {
+			continue
+		}
+		detail, err := c.getDetail(ctx, logger, f.FdcID)
+		if err != nil {
+			return nil, err
+		}
+		nf := normalize(*detail)
+		return &nf, nil
+	}
+	return nil, nil
+}
+
 // Search hits /foods/search, fetches details for each hit, and returns NormalizedFood values.
 // hint biases the dataType filter (HintBranded narrows to Branded subset).
 func (c *Client) Search(ctx context.Context, logger *slog.Logger, query string, hint nutrition.Hint, max int) ([]nutrition.NormalizedFood, error) {
