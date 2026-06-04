@@ -192,3 +192,74 @@ func TestSearch_FNDDSApple(t *testing.T) {
 		t.Errorf("Confidence=%v want ConfidenceHigh", top.Confidence)
 	}
 }
+
+func TestLookupBarcode_Found(t *testing.T) {
+	t.Parallel()
+
+	search := mustRead(t, "testdata/search_branded_cheerios.json")
+	detail := mustRead(t, "testdata/food_branded_cheerios_detail.json")
+
+	srv := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/foods/search") {
+			_, _ = w.Write(search)
+			return
+		}
+		_, _ = w.Write(detail)
+	})
+
+	c := usda.NewClient(usda.Config{BaseURL: srv.URL, APIKey: "k", Timeout: time.Second})
+	result, err := c.LookupBarcode(context.Background(), quietLogger(), "00016000275287")
+	if err != nil {
+		t.Fatalf("LookupBarcode: %v", err)
+	}
+	if result == nil {
+		t.Fatal("expected non-nil result for matching barcode")
+	}
+	if result.Source != nutrition.SourceUSDA {
+		t.Errorf("Source=%q want usda", result.Source)
+	}
+	if result.Barcode != "00016000275287" {
+		t.Errorf("Barcode=%q want 00016000275287", result.Barcode)
+	}
+	if result.Name == "" {
+		t.Error("expected non-empty Name")
+	}
+}
+
+func TestLookupBarcode_NoMatch(t *testing.T) {
+	t.Parallel()
+
+	const body = `{"foods":[{"fdcId":2517161,"description":"Cheerios Cereal","dataType":"Branded","gtinUpc":"999999"}]}`
+
+	srv := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(body))
+	})
+
+	c := usda.NewClient(usda.Config{BaseURL: srv.URL, APIKey: "k", Timeout: time.Second})
+	result, err := c.LookupBarcode(context.Background(), quietLogger(), "00016000275287")
+	if err != nil {
+		t.Fatalf("LookupBarcode: %v", err)
+	}
+	if result != nil {
+		t.Fatal("expected nil result when gtinUpc does not match barcode")
+	}
+}
+
+func TestLookupBarcode_Empty(t *testing.T) {
+	t.Parallel()
+
+	const body = `{"foods":[]}`
+
+	srv := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(body))
+	})
+
+	c := usda.NewClient(usda.Config{BaseURL: srv.URL, APIKey: "k", Timeout: time.Second})
+	result, err := c.LookupBarcode(context.Background(), quietLogger(), "00016000275287")
+	if err != nil {
+		t.Fatalf("LookupBarcode: %v", err)
+	}
+	if result != nil {
+		t.Fatal("expected nil result for empty search result")
+	}
+}
