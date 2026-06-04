@@ -71,6 +71,11 @@ tasks:
       GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o ../../../build/mcp-bootstrap main.go
       cd ../../../build && zip -qj usda-mcp-function.zip mcp-bootstrap && rm mcp-bootstrap
       echo "OK: build/usda-mcp-function.zip"
+      echo "Building Nutrition MCP lambda..."
+      cd ../server/cmd/nutrition-mcp
+      GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o ../../../build/nutrition-mcp-bootstrap main.go
+      cd ../../../build && zip -qj nutrition-mcp-function.zip nutrition-mcp-bootstrap && rm nutrition-mcp-bootstrap
+      echo "OK: build/nutrition-mcp-function.zip"
   - build-ui: |
       [ -f ~/.build-ui ] || exit 0
       cd nutrits/ui
@@ -87,10 +92,18 @@ tasks:
       echo "Publishing and deploying lambdas to $env..."
       aws s3 cp build/function.zip "s3://$ARTIFACT_BUCKET/server/$version/function.zip" --quiet
       aws s3 cp build/usda-mcp-function.zip "s3://$ARTIFACT_BUCKET/usda-mcp/$version/usda-mcp-function.zip" --quiet
-      for pair in "bedrock-processor:server/$version/function.zip" "usda-nutrition-mcp:usda-mcp/$version/usda-mcp-function.zip"; do
+      aws s3 cp build/nutrition-mcp-function.zip "s3://$ARTIFACT_BUCKET/nutrition-mcp/$version/nutrition-mcp-function.zip" --quiet
+      for pair in \
+          "bedrock-processor:server/$version/function.zip" \
+          "usda-nutrition-mcp:usda-mcp/$version/usda-mcp-function.zip" \
+          "nutrition-mcp:nutrition-mcp/$version/nutrition-mcp-function.zip"; do
         name="${pair%%:*}"
         key="${pair#*:}"
         fn="${PROJECT}-${env}-${name}"
+        if ! aws lambda get-function --function-name "$fn" >/dev/null 2>&1; then
+          echo "  Skipping $fn (does not exist yet — infra not deployed)"
+          continue
+        fi
         echo "  Updating $fn..."
         aws lambda update-function-code \
           --function-name "$fn" \
@@ -98,7 +111,6 @@ tasks:
           --s3-key "$key" \
           --output text --query 'FunctionArn'
       done
-      echo "OK: both lambdas updated to $version"
   - deploy-ui: |
       [ -f ~/.build-ui ] || exit 0
       cd nutrits
