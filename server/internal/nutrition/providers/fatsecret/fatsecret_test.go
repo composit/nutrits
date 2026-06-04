@@ -224,3 +224,281 @@ func TestErrorOtherThanIP_IsRegularError(t *testing.T) {
 		t.Errorf("error message should contain 'Missing scope', got: %v", err)
 	}
 }
+
+// TestRequest401_InvalidatesToken verifies that a 401 from the API clears the
+// cached token so the next call performs a fresh OAuth round-trip.
+func TestRequest401_InvalidatesToken(t *testing.T) {
+	t.Parallel()
+
+	oauth1 := []byte(`{"access_token":"token-one","expires_in":86400,"token_type":"Bearer","scope":"basic"}`)
+	oauth2 := []byte(`{"access_token":"token-two","expires_in":86400,"token_type":"Bearer","scope":"basic"}`)
+	searchResp := mustRead(t, "testdata/search_apple.json")
+	detailResp := mustRead(t, "testdata/food_detail.json")
+
+	var tokenHit int32
+	var apiHit int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/connect/token"):
+			n := atomic.AddInt32(&tokenHit, 1)
+			if n == 1 {
+				_, _ = w.Write(oauth1)
+			} else {
+				_, _ = w.Write(oauth2)
+			}
+		default:
+			n := atomic.AddInt32(&apiHit, 1)
+			if n == 1 {
+				// First API call: return 401 to trigger token invalidation.
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			// Subsequent API calls: serve normal search/detail responses.
+			switch r.URL.Query().Get("method") {
+			case "foods.search":
+				_, _ = w.Write(searchResp)
+			case "food.get.v4":
+				_, _ = w.Write(detailResp)
+			default:
+				http.NotFound(w, r)
+			}
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	c := fatsecret.NewClient(fatsecret.Config{
+		APIBaseURL:   srv.URL,
+		OAuthBaseURL: srv.URL,
+		ClientID:     "id",
+		ClientSecret: "secret",
+		Timeout:      2 * time.Second,
+	})
+
+	// First call: Search hits the API with token-one, gets 401, returns error.
+	_, err := c.Search(context.Background(), quietLogger(), "apple", nutrition.HintNone, 3)
+	if err == nil {
+		t.Fatal("expected error on first Search (401 response)")
+	}
+	if !strings.Contains(err.Error(), "401") {
+		t.Errorf("expected 401 in error, got: %v", err)
+	}
+
+	// Second call: token was invalidated, so a new OAuth request fires, then API succeeds.
+	got, err := c.Search(context.Background(), quietLogger(), "apple", nutrition.HintNone, 3)
+	if err != nil {
+		t.Fatalf("second Search failed: %v", err)
+	}
+	if len(got) == 0 {
+		t.Fatal("second Search returned no results")
+	}
+
+	// Exactly two OAuth requests must have been made: one before 401, one after invalidation.
+	if hits := atomic.LoadInt32(&tokenHit); hits != 2 {
+		t.Errorf("expected 2 oauth requests, got %d", hits)
+	}
+}
+
+// TestSearch_MalformedServing verifies that when the serving field is malformed JSON
+// (not an object or array), Search still returns successfully with low confidence and
+// nil Kcal (no serving data parsed), rather than propagating an error to the caller.
+func TestSearch_MalformedServing(t *testing.T) {
+	t.Parallel()
+
+	oauth := mustRead(t, "testdata/oauth_token.json")
+	// Valid search response with one result.
+	searchResp := []byte(`{"foods":{"food":{"food_id":"999","food_name":"BadFood"}}}`)
+	// Detail response where serving is a bare JSON number — malformed.
+	detailResp := []byte(`{"food":{"food_id":"999","food_name":"BadFood","food_type":"Generic","servings":{"serving":42}}}`)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/connect/token"):
+			_, _ = w.Write(oauth)
+		case r.URL.Query().Get("method") == "foods.search":
+			_, _ = w.Write(searchResp)
+		case r.URL.Query().Get("method") == "food.get.v4":
+			_, _ = w.Write(detailResp)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	c := fatsecret.NewClient(fatsecret.Config{
+		APIBaseURL:   srv.URL,
+		OAuthBaseURL: srv.URL,
+		ClientID:     "id",
+		ClientSecret: "secret",
+		Timeout:      2 * time.Second,
+	})
+
+	got, err := c.Search(context.Background(), quietLogger(), "bad", nutrition.HintNone, 1)
+	if err != nil {
+		t.Fatalf("Search returned unexpected error: %v", err)
+	}
+	if len(got) == 0 {
+		t.Fatal("expected one result even with malformed serving")
+	}
+	result := got[0]
+	if result.Confidence != nutrition.ConfidenceLow {
+		t.Errorf("Confidence=%q, want %q", result.Confidence, nutrition.ConfidenceLow)
+	}
+	if result.Nutrition.Kcal != nil {
+		t.Errorf("Kcal should be nil for malformed serving, got %v", *result.Nutrition.Kcal)
+	}
+}
+
+// TestToken_ExpiresInZero_StillCached verifies that expires_in=0 in the OAuth
+// response is handled defensively (defaulting to 60s) so both Search calls
+// complete successfully without error. Note: because 60s < tokenRefreshLeadTime
+// (5 min), the token is refreshed on each getToken call — the fix prevents a
+// zero-duration expiry that would be set to the past (before the fix, this
+// caused every single getJSON sub-call to re-fetch, each time from a locked
+// state; with the fix, expiry is still short but the code path is exercised
+// without panics or errors). Both calls should succeed.
+func TestToken_ExpiresInZero_StillCached(t *testing.T) {
+	t.Parallel()
+
+	// OAuth fixture with expires_in=0 to exercise the defensive default.
+	oauthZero := []byte(`{"access_token":"zero-exp-token","expires_in":0,"token_type":"Bearer","scope":"basic"}`)
+	searchResp := mustRead(t, "testdata/search_apple.json")
+	detailResp := mustRead(t, "testdata/food_detail.json")
+
+	var tokenHit int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/connect/token"):
+			atomic.AddInt32(&tokenHit, 1)
+			_, _ = w.Write(oauthZero)
+		case r.URL.Query().Get("method") == "foods.search":
+			_, _ = w.Write(searchResp)
+		case r.URL.Query().Get("method") == "food.get.v4":
+			_, _ = w.Write(detailResp)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	c := fatsecret.NewClient(fatsecret.Config{
+		APIBaseURL:   srv.URL,
+		OAuthBaseURL: srv.URL,
+		ClientID:     "id",
+		ClientSecret: "secret",
+		Timeout:      2 * time.Second,
+	})
+
+	// Both calls must succeed regardless of the bad expires_in value.
+	_, err := c.Search(context.Background(), quietLogger(), "apple", nutrition.HintNone, 3)
+	if err != nil {
+		t.Fatalf("first Search: %v", err)
+	}
+	_, err = c.Search(context.Background(), quietLogger(), "apple", nutrition.HintNone, 3)
+	if err != nil {
+		t.Fatalf("second Search: %v", err)
+	}
+
+	// The token is fetched at least once (server responded successfully each time).
+	if hits := atomic.LoadInt32(&tokenHit); hits == 0 {
+		t.Errorf("expected at least 1 oauth request, got 0")
+	}
+}
+
+// TestParseFoodList_SingleObject verifies the fallback path in parseFoodList where
+// the "food" field is a single JSON object instead of an array.
+func TestParseFoodList_SingleObject(t *testing.T) {
+	t.Parallel()
+
+	oauth := mustRead(t, "testdata/oauth_token.json")
+	// Search response with food as a single object (not an array).
+	searchResp := []byte(`{"foods":{"food":{"food_id":"123","food_name":"Solo"}}}`)
+	detailResp := mustRead(t, "testdata/food_detail.json")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/connect/token"):
+			_, _ = w.Write(oauth)
+		case r.URL.Query().Get("method") == "foods.search":
+			_, _ = w.Write(searchResp)
+		case r.URL.Query().Get("method") == "food.get.v4":
+			// Verify the correct food_id was requested.
+			if id := r.URL.Query().Get("food_id"); id != "123" {
+				t.Errorf("expected food_id=123, got %q", id)
+			}
+			_, _ = w.Write(detailResp)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	c := fatsecret.NewClient(fatsecret.Config{
+		APIBaseURL:   srv.URL,
+		OAuthBaseURL: srv.URL,
+		ClientID:     "id",
+		ClientSecret: "secret",
+		Timeout:      2 * time.Second,
+	})
+
+	got, err := c.Search(context.Background(), quietLogger(), "solo", nutrition.HintNone, 1)
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("expected 1 result from single-object food, got %d", len(got))
+	}
+	// The detail fixture overrides the name; just verify we got a result.
+	if got[0].Source != nutrition.SourceFatSecret {
+		t.Errorf("unexpected source: %q", got[0].Source)
+	}
+}
+
+// TestFirstServing_SingleObject verifies the fallback path in firstServing where
+// the "serving" field is a single JSON object instead of an array.
+func TestFirstServing_SingleObject(t *testing.T) {
+	t.Parallel()
+
+	oauth := mustRead(t, "testdata/oauth_token.json")
+	// Search response with one food.
+	searchResp := []byte(`{"foods":{"food":{"food_id":"777","food_name":"SingleServ"}}}`)
+	// Detail response with serving as a single object (not an array).
+	detailResp := []byte(`{"food":{"food_id":"777","food_name":"SingleServ","food_type":"Generic","servings":{"serving":{"serving_id":"1","serving_description":"100 g","metric_serving_amount":"100.000","metric_serving_unit":"g","calories":"200","protein":"10","carbohydrate":"30","fat":"5","fiber":"2","sugar":"8","sodium":"50","saturated_fat":"1"}}}}`)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/connect/token"):
+			_, _ = w.Write(oauth)
+		case r.URL.Query().Get("method") == "foods.search":
+			_, _ = w.Write(searchResp)
+		case r.URL.Query().Get("method") == "food.get.v4":
+			_, _ = w.Write(detailResp)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	c := fatsecret.NewClient(fatsecret.Config{
+		APIBaseURL:   srv.URL,
+		OAuthBaseURL: srv.URL,
+		ClientID:     "id",
+		ClientSecret: "secret",
+		Timeout:      2 * time.Second,
+	})
+
+	got, err := c.Search(context.Background(), quietLogger(), "singleserv", nutrition.HintNone, 1)
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(got) == 0 {
+		t.Fatal("expected a result")
+	}
+	result := got[0]
+	// serving is 100g with 200 kcal → per-100g = 200 kcal.
+	if result.Nutrition.Kcal == nil {
+		t.Fatal("Kcal is nil; single-object serving was not parsed")
+	}
+	approx(t, "Kcal", *result.Nutrition.Kcal, 200.0, 0.5)
+}

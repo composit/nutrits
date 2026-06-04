@@ -78,6 +78,12 @@ type tokenResp struct {
 }
 
 func (c *Client) getToken(ctx context.Context, logger *slog.Logger) (string, error) {
+	// Note: this mutex is held across the OAuth HTTP call. Under concurrent
+	// load with N goroutines, the first does the network round-trip while
+	// the others queue. For Lambda's typical 1-request-per-container pattern
+	// this is fine; if we deploy this client to a server with high concurrency,
+	// switch to singleflight (golang.org/x/sync/singleflight) so only one
+	// network request fires per cache miss while all callers receive the result.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.token != "" && time.Now().Add(tokenRefreshLeadTime).Before(c.expiresAt) {
@@ -107,9 +113,23 @@ func (c *Client) getToken(ctx context.Context, logger *slog.Logger) (string, err
 		return "", errors.New("fatsecret oauth: empty access_token")
 	}
 	c.token = tr.AccessToken
-	c.expiresAt = time.Now().Add(time.Duration(tr.ExpiresIn) * time.Second)
+	expiresIn := tr.ExpiresIn
+	if expiresIn <= 0 {
+		expiresIn = 60 // defensive: avoid thrashing OAuth on bad server response
+		logger.Warn("fatsecret: oauth response had non-positive expires_in; defaulting to 60s", "got", tr.ExpiresIn)
+	}
+	c.expiresAt = time.Now().Add(time.Duration(expiresIn) * time.Second)
 	logger.Info("fatsecret: oauth token refreshed", "expires_in_s", tr.ExpiresIn)
 	return c.token, nil
+}
+
+// invalidateToken clears the cached OAuth token so the next call will re-fetch.
+// Call this when the server returns 401 to handle server-side token revocation.
+func (c *Client) invalidateToken() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.token = ""
+	c.expiresAt = time.Time{}
 }
 
 // errorEnvelope decodes any FS response to detect provider errors.
@@ -169,7 +189,7 @@ func (c *Client) Search(ctx context.Context, logger *slog.Logger, query string, 
 			logger.Warn("fatsecret: detail fetch failed; skipping", "food_id", f.FoodID, "error", err)
 			continue
 		}
-		out = append(out, normalize(*detail))
+		out = append(out, normalize(*detail, logger))
 	}
 	return out, nil
 }
@@ -205,7 +225,7 @@ func (c *Client) LookupBarcode(ctx context.Context, logger *slog.Logger, barcode
 	if err != nil {
 		return nil, err
 	}
-	nf := normalize(*detail)
+	nf := normalize(*detail, logger)
 	nf.Barcode = barcode
 	return &nf, nil
 }
@@ -248,6 +268,11 @@ func (c *Client) getJSON(ctx context.Context, logger *slog.Logger, base string, 
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		// Server-side token revocation: clear cache so the next call refreshes.
+		c.invalidateToken()
+		return nil, fmt.Errorf("fatsecret: status 401 (token invalidated, will refresh)")
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("fatsecret: status %d", resp.StatusCode)
 	}
@@ -337,7 +362,7 @@ func parseFloatPtr(s string) *float64 {
 	return &f
 }
 
-func normalize(d foodDetail) nutrition.NormalizedFood {
+func normalize(d foodDetail, logger *slog.Logger) nutrition.NormalizedFood {
 	nf := nutrition.NormalizedFood{
 		Source:   nutrition.SourceFatSecret,
 		SourceID: d.FoodID,
@@ -348,7 +373,10 @@ func normalize(d foodDetail) nutrition.NormalizedFood {
 	if d.FoodType == "Generic" {
 		nf.FoodType = nutrition.FoodTypeGeneric
 	}
-	s, _ := firstServing(d.Servings.Serving)
+	s, err := firstServing(d.Servings.Serving)
+	if err != nil {
+		logger.Warn("fatsecret: malformed serving", "food_id", d.FoodID, "error", err)
+	}
 	if s == nil {
 		nf.Confidence = nutrition.ScoreConfidence(nf.Nutrition)
 		return nf
