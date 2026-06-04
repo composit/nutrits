@@ -2,6 +2,7 @@ package nutrition_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -41,6 +42,13 @@ func (f *fakeProvider) Search(ctx context.Context, logger *slog.Logger, query st
 
 func (f *fakeProvider) LookupBarcode(ctx context.Context, logger *slog.Logger, barcode string) (*nutrition.NormalizedFood, error) {
 	f.barcodeCallCount++
+	if f.delay > 0 {
+		select {
+		case <-time.After(f.delay):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	return f.barcodeResp, f.barcodeErr
 }
 
@@ -307,5 +315,41 @@ func TestLookupByBarcode_AllProvidersMiss_ReturnsNullDegraded(t *testing.T) {
 	}
 	if len(resp.ProvidersTried) == 0 {
 		t.Errorf("expected at least one provider in ProvidersTried")
+	}
+}
+
+func TestSearchByName_EmptyResult_JSONMarshalsAsEmptyArray(t *testing.T) {
+	t.Parallel()
+	usda := &fakeProvider{name: nutrition.SourceUSDA}    // returns nil, nil
+	fs := &fakeProvider{name: nutrition.SourceFatSecret} // returns nil, nil
+	off := &fakeProvider{name: nutrition.SourceOFF}      // returns nil, nil
+	r := nutrition.NewRouter(nutrition.RouterConfig{USDA: usda, FS: fs, OFF: off, PerProviderTimeout: time.Second, OverallBudget: 2 * time.Second})
+	resp, err := r.SearchByName(context.Background(), ql(), "x", nutrition.HintNone, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(resp)
+	if !strings.Contains(string(b), `"foods":[]`) {
+		t.Errorf("expected foods:[] in JSON, got: %s", b)
+	}
+}
+
+func TestLookupByBarcode_BudgetExpiry_NoSpuriousFallthrough(t *testing.T) {
+	t.Parallel()
+	// Each provider sleeps 300ms; budget is 100ms so the budget expires
+	// during OFF's call. FS and USDA should be skipped by the pre-iteration
+	// ctx.Err() guard.
+	off := &fakeProvider{name: nutrition.SourceOFF, delay: 300 * time.Millisecond}
+	fs := &fakeProvider{name: nutrition.SourceFatSecret, delay: 300 * time.Millisecond}
+	usda := &fakeProvider{name: nutrition.SourceUSDA, delay: 300 * time.Millisecond}
+	r := nutrition.NewRouter(nutrition.RouterConfig{OFF: off, FS: fs, USDA: usda, PerProviderTimeout: time.Second, OverallBudget: 100 * time.Millisecond})
+
+	resp, _ := r.LookupByBarcode(context.Background(), ql(), "12345")
+	// After overall budget expires mid-OFF, no further providers should be tried.
+	if !resp.Degraded {
+		t.Errorf("expected Degraded=true")
+	}
+	if fs.barcodeCallCount > 0 || usda.barcodeCallCount > 0 {
+		t.Errorf("FS/USDA should not have been called after budget expiry; got FS=%d USDA=%d", fs.barcodeCallCount, usda.barcodeCallCount)
 	}
 }

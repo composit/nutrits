@@ -2,7 +2,6 @@ package nutrition
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"sort"
 	"strings"
@@ -74,7 +73,7 @@ func (r *Router) SearchByName(ctx context.Context, logger *slog.Logger, query st
 	chain := r.providersFor(hint)
 
 	// accumulated holds the best combined set across all providers tried so far.
-	var accumulated []NormalizedFood
+	accumulated := []NormalizedFood{}
 	// seenNames tracks normalized names already in accumulated for dedup.
 	seenNames := map[string]struct{}{}
 	mix := map[Source]int{}
@@ -95,7 +94,7 @@ func (r *Router) SearchByName(ctx context.Context, logger *slog.Logger, query st
 			continue
 		}
 
-		rankByQuery(query, results)
+		results = rankByQuery(query, results)
 
 		// Merge new results into accumulated (dedup by normalized name).
 		added := 0
@@ -119,10 +118,10 @@ func (r *Router) SearchByName(ctx context.Context, logger *slog.Logger, query st
 		})
 
 		// Early-exit: if the top `max` results are all high-confidence, stop.
-		highCount := countHigh(trim(accumulated, max))
-		if highCount >= max {
+		top := trim(accumulated, max)
+		if allHigh(top) {
 			return SearchResponse{
-				Foods:       trim(accumulated, max),
+				Foods:       top,
 				ProviderMix: mix,
 				Degraded:    false,
 			}, nil
@@ -158,6 +157,9 @@ func (r *Router) LookupByBarcode(ctx context.Context, logger *slog.Logger, barco
 		if p == nil {
 			continue
 		}
+		if ctx.Err() != nil {
+			break
+		}
 		tried = append(tried, p.Source())
 		result, err := r.callBarcode(ctx, logger, p, barcode)
 		if err != nil {
@@ -173,14 +175,13 @@ func (r *Router) LookupByBarcode(ctx context.Context, logger *slog.Logger, barco
 		if best == nil || scoreFor(*result) > scoreFor(*best) {
 			best = result
 		}
-		if ctx.Err() != nil {
-			break
-		}
 	}
+	// If we reached this point a high-confidence hit was not found; either best
+	// is nil or it's medium/low confidence.
 	return BarcodeResponse{
 		Food:           best,
 		ProvidersTried: tried,
-		Degraded:       best == nil || best.Confidence != ConfidenceHigh,
+		Degraded:       true,
 	}, nil
 }
 
@@ -202,23 +203,29 @@ func normalizeName(name string) string {
 	return strings.ToLower(strings.TrimSpace(name))
 }
 
-// rankByQuery applies a simple string-similarity boost to each result's MatchScore
-// so that, given two providers, the better name match wins ties.
-func rankByQuery(query string, results []NormalizedFood) {
+// rankByQuery re-weights each result's MatchScore by averaging it with a
+// crude query-similarity signal (1.0 for substring match, 0.5 for token
+// overlap, 0.0 otherwise). Results with high macro completeness but no
+// name overlap are deprioritized so a relevant name match can outrank a
+// generic "complete" entry.
+func rankByQuery(query string, results []NormalizedFood) []NormalizedFood {
+	out := make([]NormalizedFood, len(results))
+	copy(out, results)
 	q := strings.ToLower(query)
-	for i := range results {
+	for i := range out {
 		nameSim := 0.0
-		name := strings.ToLower(results[i].Name)
+		name := strings.ToLower(out[i].Name)
 		if strings.Contains(name, q) {
 			nameSim = 1.0
 		} else if anyTokenOverlap(name, q) {
 			nameSim = 0.5
 		}
-		results[i].MatchScore = (results[i].MatchScore + nameSim) / 2
+		out[i].MatchScore = (out[i].MatchScore + nameSim) / 2
 	}
-	sort.SliceStable(results, func(i, j int) bool {
-		return results[i].MatchScore > results[j].MatchScore
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].MatchScore > out[j].MatchScore
 	})
+	return out
 }
 
 func anyTokenOverlap(a, b string) bool {
@@ -249,28 +256,6 @@ func scoreFor(f NormalizedFood) float64 {
 	}
 }
 
-// betterResults reports whether slice a has a better top result than slice b.
-func betterResults(a, b []NormalizedFood) bool {
-	if len(a) == 0 {
-		return false
-	}
-	if len(b) == 0 {
-		return true
-	}
-	return scoreFor(a[0]) > scoreFor(b[0])
-}
-
-// countHigh returns how many results have ConfidenceHigh.
-func countHigh(rs []NormalizedFood) int {
-	n := 0
-	for _, r := range rs {
-		if r.Confidence == ConfidenceHigh {
-			n++
-		}
-	}
-	return n
-}
-
 // allHigh reports whether all results in rs are high-confidence (and rs is non-empty).
 func allHigh(rs []NormalizedFood) bool {
 	for _, r := range rs {
@@ -288,8 +273,3 @@ func trim(rs []NormalizedFood, max int) []NormalizedFood {
 	}
 	return rs
 }
-
-// ErrAllProvidersFailed is reserved for the future case where we want to
-// distinguish "no hit anywhere" from a routing-internal error; currently the
-// router never returns it (callers see {nil, []} for "no hit").
-var ErrAllProvidersFailed = errors.New("nutrition: all providers failed")
