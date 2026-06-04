@@ -140,7 +140,7 @@
 </template>
 
 <script>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, reactive } from 'vue'
 import { submitMealForAnalysis, waitForMealAnalysis, deleteMeal } from '../services/api'
 import { useMealImage } from '../composables/useMealImage'
 
@@ -153,7 +153,7 @@ export default {
     const isLoading = ref(false)
     const analysisResult = ref(null)
     const error = ref('')
-    const image = useMealImage()
+    const image = reactive(useMealImage())
     const fileInput = ref(null)
     const triggerFilePicker = () => fileInput.value?.click()
 
@@ -195,7 +195,7 @@ export default {
         const description = mealDescription.value
 
         // Capture image key before resetting form fields
-        const imageS3Key = image.s3Key.value
+        const imageS3Key = image.s3Key
 
         // Clear form fields immediately for better UX
         mealDescription.value = ''
