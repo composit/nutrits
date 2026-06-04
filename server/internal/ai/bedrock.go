@@ -149,9 +149,16 @@ func (a *NutritionAgent) InvokeAgent(ctx context.Context, logger *slog.Logger, p
 	return result, nil
 }
 
-// invokeAgentHTTP invokes a mock nutrition agent via HTTP for local development
+// invokeAgentHTTP invokes a mock nutrition agent via HTTP for local development.
+// It delegates to the shared invokeMockHTTP helper.
 func (a *NutritionAgent) invokeAgentHTTP(ctx context.Context, logger *slog.Logger, prompt string, mockURL string) (string, error) {
-	logger.Info("Invoking mock nutrition agent via HTTP", "url", mockURL)
+	return invokeMockHTTP(ctx, logger, mockURL, prompt)
+}
+
+// invokeMockHTTP POSTs {"prompt": "..."} to mockURL and expects {"response": "..."}.
+// Shared between NutritionAgent and VisionAgent.
+func invokeMockHTTP(ctx context.Context, logger *slog.Logger, mockURL, prompt string) (string, error) {
+	logger.Info("Invoking mock agent via HTTP", "url", mockURL)
 
 	requestBody := map[string]interface{}{
 		"prompt": prompt,
