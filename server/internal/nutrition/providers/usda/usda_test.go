@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -124,5 +125,70 @@ func TestSearch_BrandedScaledToPer100g(t *testing.T) {
 	}
 	if top.Nutrition.Kcal == nil {
 		t.Fatal("expected per-100g kcal to be populated by scaling")
+	}
+	// labelNutrients.calories.value=71.8, servingSize=20g => per-100g = 71.8*100/20 = 359.0
+	approx(t, "Kcal per-100g (cheerios)", top.Nutrition.Kcal, 359.0)
+}
+
+func approx(t *testing.T, name string, got *float64, want float64) {
+	t.Helper()
+	if got == nil {
+		t.Errorf("%s: expected non-nil", name)
+		return
+	}
+	if math.Abs(*got-want) > 0.5 {
+		t.Errorf("%s: got %f, want ≈%f", name, *got, want)
+	}
+}
+
+func TestSearch_FNDDSApple(t *testing.T) {
+	t.Parallel()
+
+	search := mustRead(t, "testdata/search_apple.json")
+	detail := mustRead(t, "testdata/food_fndds_apple_detail.json")
+
+	srv := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/foods/search"):
+			_, _ = w.Write(search)
+		case strings.HasPrefix(r.URL.Path, "/food/"):
+			_, _ = w.Write(detail)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	c := usda.NewClient(usda.Config{
+		BaseURL: srv.URL,
+		APIKey:  "test-key",
+		Timeout: 2 * time.Second,
+	})
+
+	results, err := c.Search(context.Background(), quietLogger(), "apple", nutrition.HintNone, 3)
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(results) == 0 {
+		t.Fatal("expected at least one result")
+	}
+	top := results[0]
+
+	if top.Source != nutrition.SourceUSDA {
+		t.Errorf("Source=%q want usda", top.Source)
+	}
+	if top.FoodType != nutrition.FoodTypeGeneric {
+		t.Errorf("FoodType=%v want FoodTypeGeneric", top.FoodType)
+	}
+	approx(t, "Kcal", top.Nutrition.Kcal, 61.0)
+	approx(t, "ProteinG", top.Nutrition.ProteinG, 0.17)
+	approx(t, "CarbsG", top.Nutrition.CarbsG, 14.8)
+	approx(t, "FatG", top.Nutrition.FatG, 0.15)
+	approx(t, "FiberG", top.Nutrition.FiberG, 2.1)
+	approx(t, "SugarsG", top.Nutrition.SugarsG, 12.1)
+	if top.Nutrition.SodiumMg == nil {
+		t.Errorf("SodiumMg: expected non-nil (value is 0 but pointer should be set)")
+	}
+	if top.Confidence != nutrition.ConfidenceHigh {
+		t.Errorf("Confidence=%v want ConfidenceHigh", top.Confidence)
 	}
 }

@@ -82,7 +82,10 @@ func (c *Client) Search(ctx context.Context, logger *slog.Logger, query string, 
 	if max <= 0 {
 		max = 3
 	}
-	u, _ := url.Parse(c.cfg.BaseURL + "/foods/search")
+	u, err := url.Parse(c.cfg.BaseURL + "/foods/search")
+	if err != nil {
+		return nil, fmt.Errorf("usda: bad base url: %w", err)
+	}
 	q := u.Query()
 	q.Set("query", query)
 	q.Set("pageSize", strconv.Itoa(max))
@@ -201,10 +204,10 @@ func nutrientsFromFNDDS(fns []struct {
 		case name == "total lipid (fat)":
 			v := amt
 			n.FatG = &v
-		case strings.Contains(name, "fiber"):
+		case (strings.Contains(name, "fiber, total") || strings.Contains(name, "fiber, total dietary")) && n.FiberG == nil:
 			v := amt
 			n.FiberG = &v
-		case strings.Contains(name, "sugars, total"):
+		case (strings.Contains(name, "total sugars") || strings.Contains(name, "sugars, total")) && n.SugarsG == nil:
 			v := amt
 			n.SugarsG = &v
 		case name == "sodium, na" && unit == "mg":
