@@ -23,6 +23,9 @@ func NewRouter(
 	authHandler *AuthHandler,
 	jobsHandler *JobsHandler,
 	goalsHandler *GoalsHandler,
+	uploadsHandler *UploadsHandler,
+	describeHandler *DescribeHandler,
+	mealImageHandler *MealImageHandler,
 ) *Router {
 	mux := http.NewServeMux()
 	r := &Router{mux: mux, logger: logger}
@@ -40,6 +43,9 @@ func NewRouter(
 	mux.Handle("GET /jobs/{jobId}", middleware.Auth(http.HandlerFunc(jobsHandler.GetJobStatus)))
 	mux.Handle("GET /user/goals", middleware.Auth(http.HandlerFunc(goalsHandler.GetGoals)))
 	mux.Handle("PUT /user/goals", middleware.Auth(http.HandlerFunc(goalsHandler.UpdateGoals)))
+	mux.Handle("POST /uploads/meal-image", middleware.Auth(http.HandlerFunc(uploadsHandler.RequestUpload)))
+	mux.Handle("POST /describe-meal-image", middleware.Auth(http.HandlerFunc(describeHandler.Describe)))
+	mux.Handle("GET /meals/{id}/image-url", middleware.Auth(http.HandlerFunc(mealImageHandler.GetImageURL)))
 
 	return r
 }
