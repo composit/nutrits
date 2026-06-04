@@ -35,7 +35,7 @@ func NewCache(ddb DynamoAPI, tableName string) *Cache {
 // keys ---------------------------------------------------------------
 
 func barcodeKey(barcode string) string {
-	return "barcode:" + strings.TrimSpace(barcode)
+	return "barcode:" + strings.ToLower(strings.TrimSpace(barcode))
 }
 
 func searchKey(query string, hint Hint) string {
@@ -145,5 +145,6 @@ func (c *Cache) putRaw(ctx context.Context, logger *slog.Logger, key string, val
 	if err != nil {
 		return fmt.Errorf("cache put: %w", err)
 	}
+	logger.Debug("nutrition cache write", "key", key, "size_bytes", len(b))
 	return nil
 }

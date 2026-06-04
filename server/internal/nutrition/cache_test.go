@@ -78,6 +78,25 @@ func TestCache_BarcodeKey_RoundTrip(t *testing.T) {
 	}
 }
 
+func TestBarcodeKey_LowercasesAndTrims(t *testing.T) {
+	t.Parallel()
+	ddb := &fakeDDB{}
+	c := nutrition.NewCache(ddb, "tbl")
+	resp := nutrition.BarcodeResponse{
+		Food: &nutrition.NormalizedFood{Source: nutrition.SourceOFF, Name: "y", Confidence: nutrition.ConfidenceHigh},
+	}
+	if err := c.PutBarcode(context.Background(), qlc(), "  ABC123  ", resp, time.Hour); err != nil {
+		t.Fatalf("PutBarcode: %v", err)
+	}
+	got, ok, err := c.GetBarcode(context.Background(), qlc(), "abc123")
+	if err != nil || !ok {
+		t.Fatalf("GetBarcode ok=%v err=%v", ok, err)
+	}
+	if got.Food.Name != "y" {
+		t.Errorf("expected cached entry; barcode key not normalized correctly")
+	}
+}
+
 func TestCache_SearchKey_NormalizesQueryAndHint(t *testing.T) {
 	t.Parallel()
 	ddb := &fakeDDB{}
@@ -110,6 +129,21 @@ func TestCache_RefusesToWriteLowConfidenceOrDegraded(t *testing.T) {
 	if err := c.PutBarcode(context.Background(), qlc(), "2", low, time.Hour); err != nil {
 		t.Fatalf("expected nil; got %v", err)
 	}
+
+	// Degraded search
+	if err := c.PutSearch(context.Background(), qlc(), "x", nutrition.HintNone, nutrition.SearchResponse{Degraded: true}, time.Hour); err != nil {
+		t.Fatalf("expected nil; got %v", err)
+	}
+	// Empty Foods
+	if err := c.PutSearch(context.Background(), qlc(), "y", nutrition.HintNone, nutrition.SearchResponse{Foods: []nutrition.NormalizedFood{}}, time.Hour); err != nil {
+		t.Fatalf("expected nil; got %v", err)
+	}
+	// Low confidence top result
+	lowSearch := nutrition.SearchResponse{Foods: []nutrition.NormalizedFood{{Confidence: nutrition.ConfidenceLow}}}
+	if err := c.PutSearch(context.Background(), qlc(), "z", nutrition.HintNone, lowSearch, time.Hour); err != nil {
+		t.Fatalf("expected nil; got %v", err)
+	}
+
 	if ddb.putCalls != 0 {
 		t.Errorf("expected 0 puts; got %d", ddb.putCalls)
 	}
