@@ -14,8 +14,6 @@ import (
 	"github.com/mr_mattr/nutrits/server/internal/db"
 )
 
-const defaultTestDatabaseURL = "postgres://postgres:postgres@localhost:5432/nutrits?sslmode=disable"
-
 func newTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
@@ -31,12 +29,6 @@ func newTestDB(t *testing.T) *sql.DB {
 	}
 	t.Cleanup(func() { sqlDB.Close() })
 	return sqlDB
-}
-
-func newTestMealsStore(t *testing.T) *db.MealsStore {
-	t.Helper()
-	sqlDB := newTestDB(t)
-	return db.NewMealsStore(sqlDB)
 }
 
 func createTestUser(t *testing.T, sqlDB *sql.DB) int {
