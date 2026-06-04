@@ -35,3 +35,56 @@ func TestNormalizedFood_JSONRoundTrip(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestScoreConfidence(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		n    nutrition.Nutrients
+		want nutrition.Confidence
+	}{
+		{
+			name: "all four macros plus two micros → high",
+			n: nutrition.Nutrients{
+				Kcal: ptr(50.0), ProteinG: ptr(1.0), CarbsG: ptr(10.0), FatG: ptr(0.5),
+				FiberG: ptr(2.0), SugarsG: ptr(8.0),
+			},
+			want: nutrition.ConfidenceHigh,
+		},
+		{
+			name: "all four macros, only one micro → medium",
+			n: nutrition.Nutrients{
+				Kcal: ptr(50.0), ProteinG: ptr(1.0), CarbsG: ptr(10.0), FatG: ptr(0.5),
+				FiberG: ptr(2.0),
+			},
+			want: nutrition.ConfidenceMedium,
+		},
+		{
+			name: "two macros only → medium",
+			n: nutrition.Nutrients{
+				Kcal: ptr(50.0), ProteinG: ptr(1.0),
+			},
+			want: nutrition.ConfidenceMedium,
+		},
+		{
+			name: "one macro → low",
+			n:    nutrition.Nutrients{Kcal: ptr(50.0)},
+			want: nutrition.ConfidenceLow,
+		},
+		{
+			name: "nothing → low",
+			n:    nutrition.Nutrients{},
+			want: nutrition.ConfidenceLow,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := nutrition.ScoreConfidence(tc.n)
+			if got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

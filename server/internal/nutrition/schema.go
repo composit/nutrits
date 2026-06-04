@@ -88,3 +88,31 @@ type SearchResponse struct {
 	ProviderMix map[Source]int   `json:"provider_mix"`
 	Degraded    bool             `json:"degraded"`
 }
+
+// ScoreConfidence grades a Nutrients struct using the spec rules:
+//
+//	high:   all 4 macros populated AND ≥2 of {fiber, sugars, sodium}
+//	medium: ≥2 of the 4 macros populated
+//	low:    fewer
+func ScoreConfidence(n Nutrients) Confidence {
+	macros := 0
+	for _, v := range []*float64{n.Kcal, n.ProteinG, n.CarbsG, n.FatG} {
+		if v != nil {
+			macros++
+		}
+	}
+	micros := 0
+	for _, v := range []*float64{n.FiberG, n.SugarsG, n.SodiumMg} {
+		if v != nil {
+			micros++
+		}
+	}
+	switch {
+	case macros == 4 && micros >= 2:
+		return ConfidenceHigh
+	case macros >= 2:
+		return ConfidenceMedium
+	default:
+		return ConfidenceLow
+	}
+}
