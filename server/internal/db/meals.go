@@ -2,6 +2,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -48,6 +49,26 @@ func (s *MealsStore) InsertPending(userID int, correlationID, description string
 		return 0, fmt.Errorf("failed to insert pending meal: %w", err)
 	}
 
+	return mealID, nil
+}
+
+// InsertPendingWithImage is InsertPending plus an optional S3 key for an associated image.
+// Pass an empty string to skip the image.
+func (s *MealsStore) InsertPendingWithImage(ctx context.Context, userID int, correlationID, description, imageS3Key string, eatenAt time.Time) (int, error) {
+	var imageVal any
+	if imageS3Key != "" {
+		imageVal = imageS3Key
+	}
+	var mealID int
+	err := s.db.QueryRowContext(ctx, `
+		INSERT INTO meals (user_id, correlation_id, description, status, eaten_at, image_s3_key)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		RETURNING id`,
+		userID, correlationID, description, MealStatusPending, eatenAt, imageVal,
+	).Scan(&mealID)
+	if err != nil {
+		return 0, fmt.Errorf("failed to insert pending meal with image: %w", err)
+	}
 	return mealID, nil
 }
 
@@ -148,7 +169,8 @@ func (s *MealsStore) GetByID(mealID, userID int) (*models.MealAnalysis, error) {
 		SELECT id, user_id, correlation_id, description, COALESCE(analysis, ''), status,
 			COALESCE(error_message, ''), calories, protein_g, carbohydrates_g, fat_g,
 			fiber_g, sugar_g, saturated_fat_g, sodium_mg, cholesterol_mg, vitamin_a_mcg,
-			vitamin_c_mg, vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg, raw_usda_data, eaten_at, created_at
+			vitamin_c_mg, vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg, raw_usda_data, eaten_at, created_at,
+			image_s3_key
 		FROM meals
 		WHERE id = $1 AND user_id = $2`, mealID, userID).Scan(
 		&m.ID,
@@ -176,6 +198,7 @@ func (s *MealsStore) GetByID(mealID, userID int) (*models.MealAnalysis, error) {
 		&m.RawUSDAData,
 		&m.EatenAt,
 		&m.Timestamp,
+		&m.ImageS3Key,
 	)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -234,7 +257,8 @@ func (s *MealsStore) GetUserMeals(userID, limit int) ([]models.MealAnalysis, err
 			COALESCE(calories, 0), COALESCE(protein_g, 0), COALESCE(carbohydrates_g, 0), COALESCE(fat_g, 0),
 			COALESCE(fiber_g, 0), COALESCE(sugar_g, 0), COALESCE(saturated_fat_g, 0), COALESCE(sodium_mg, 0),
 			COALESCE(cholesterol_mg, 0), COALESCE(vitamin_a_mcg, 0), COALESCE(vitamin_c_mg, 0), COALESCE(vitamin_d_mcg, 0),
-			COALESCE(calcium_mg, 0), COALESCE(iron_mg, 0), COALESCE(potassium_mg, 0), COALESCE(raw_usda_data, '[]'::jsonb), eaten_at, created_at
+			COALESCE(calcium_mg, 0), COALESCE(iron_mg, 0), COALESCE(potassium_mg, 0), COALESCE(raw_usda_data, '[]'::jsonb), eaten_at, created_at,
+			image_s3_key
 		FROM meals
 		WHERE user_id = $1
 		ORDER BY eaten_at DESC
@@ -273,6 +297,7 @@ func (s *MealsStore) GetUserMeals(userID, limit int) ([]models.MealAnalysis, err
 			&m.RawUSDAData,
 			&m.EatenAt,
 			&m.Timestamp,
+			&m.ImageS3Key,
 		)
 		if err != nil {
 			slog.Error("Failed to scan meal row", "error", err)

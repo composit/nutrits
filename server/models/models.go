@@ -59,6 +59,7 @@ func (u User) MarshalJSON() ([]byte, error) {
 type MealRequest struct {
 	Description string    `json:"description"`
 	EatenAt     time.Time `json:"eaten_at"`
+	ImageS3Key  string    `json:"image_s3_key,omitempty"`
 }
 
 // UserRequest represents a user registration/login request.
@@ -86,6 +87,7 @@ type MealAnalysis struct {
 	CorrelationID   string          `json:"correlation_id"`
 	Status          string          `json:"status"` // pending, analyzing, completed, failed
 	ErrorMessage    sql.NullString  `json:"-"`      // Use custom marshaling
+	ImageS3Key      sql.NullString  `json:"-"`      // Use custom marshaling
 	UserID          int             `json:"user_id"`
 	ID              int             `json:"id"`
 	RawUSDAData     json.RawMessage `json:"raw_usda_data,omitempty"`
@@ -98,10 +100,12 @@ func (m MealAnalysis) MarshalJSON() ([]byte, error) {
 		Alias
 		Analysis     string `json:"analysis"`
 		ErrorMessage string `json:"error_message,omitempty"`
+		ImageS3Key   string `json:"image_s3_key,omitempty"`
 	}{
 		Alias:        Alias(m),
 		Analysis:     m.Analysis.String,
 		ErrorMessage: m.ErrorMessage.String,
+		ImageS3Key:   m.ImageS3Key.String,
 	})
 }
 
