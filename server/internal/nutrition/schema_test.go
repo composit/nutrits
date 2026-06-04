@@ -11,11 +11,11 @@ func TestNormalizedFood_JSONRoundTrip(t *testing.T) {
 	t.Parallel()
 
 	in := nutrition.NormalizedFood{
-		Source:    nutrition.SourceUSDA,
-		SourceID:  "171688",
-		Name:      "Apple, raw",
-		FoodType:  nutrition.FoodTypeGeneric,
-		Nutrition: nutrition.Nutrients{Kcal: ptr(52.0), ProteinG: ptr(0.26), CarbsG: ptr(13.8), FatG: ptr(0.17)},
+		Source:     nutrition.SourceUSDA,
+		SourceID:   "171688",
+		Name:       "Apple, raw",
+		FoodType:   nutrition.FoodTypeGeneric,
+		Nutrition:  nutrition.Nutrients{Kcal: ptr(52.0), ProteinG: ptr(0.26), CarbsG: ptr(13.8), FatG: ptr(0.17)},
 		Confidence: nutrition.ConfidenceMedium,
 		MatchScore: 0.85,
 	}
