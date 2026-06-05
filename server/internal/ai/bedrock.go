@@ -44,17 +44,22 @@ func (a *NutritionAgent) InvokeAgent(ctx context.Context, logger *slog.Logger, p
 		agentInstruction = "You are a nutrition analysis agent with access to the USDA Food Data Central database. Analyze meal descriptions and provide accurate nutritional information using the available tools."
 	}
 
-	// Define the action group for USDA nutrition lookup
+	// Pick the action group from MCP_LAMBDA_ARN. The env var carries the
+	// executor ARN; the schema is selected by inspecting the function name in
+	// the ARN. This lets staging/prod cut over (and roll back) by flipping a
+	// single Lambda env var — no code redeploy.
+	mcpARN := os.Getenv("MCP_LAMBDA_ARN")
+	if mcpARN == "" {
+		// Legacy default for environments that haven't been migrated yet.
+		mcpARN = "arn:aws:lambda:" + os.Getenv("AWS_REGION") + ":" + os.Getenv("AWS_ACCOUNT_ID") + ":function:" + os.Getenv("PROJECT_NAME") + "-" + os.Getenv("ENVIRONMENT") + "-usda-nutrition-mcp"
+	}
+	groupName, description, schema := selectActionGroup(mcpARN)
 	actionGroups := []types.AgentActionGroup{
 		{
-			ActionGroupName: stringPtr("USDANutritionTools"),
-			Description:     stringPtr("Tools for accessing USDA Food Data Central nutrition data"),
-			ActionGroupExecutor: &types.ActionGroupExecutorMemberLambda{
-				Value: "arn:aws:lambda:" + os.Getenv("AWS_REGION") + ":" + os.Getenv("AWS_ACCOUNT_ID") + ":function:" + os.Getenv("PROJECT_NAME") + "-" + os.Getenv("ENVIRONMENT") + "-usda-nutrition-mcp",
-			},
-			ApiSchema: &types.APISchemaMemberPayload{
-				Value: getUSDAActionSchema(),
-			},
+			ActionGroupName:     stringPtr(groupName),
+			Description:         stringPtr(description),
+			ActionGroupExecutor: &types.ActionGroupExecutorMemberLambda{Value: mcpARN},
+			ApiSchema:           &types.APISchemaMemberPayload{Value: schema},
 		},
 	}
 
@@ -272,4 +277,22 @@ func stringPtr(s string) *string {
 // boolPtr returns a pointer to a bool.
 func boolPtr(b bool) *bool {
 	return &b
+}
+
+// selectActionGroup returns (group name, description, OpenAPI schema string)
+// based on the Lambda function name embedded in the provided ARN.
+//
+// Matching strategy: the new multi-provider function is named *-nutrition-mcp
+// (without the usda- prefix). The legacy function is *-usda-nutrition-mcp.
+// Because both end with "-nutrition-mcp" we must check the more-specific
+// "-usda-nutrition-mcp" suffix first so the legacy function falls through to
+// the USDA branch.
+//
+// Adding a new MCP variant: add a case here that matches its function-name
+// suffix and supplies the schema.
+func selectActionGroup(lambdaARN string) (string, string, string) {
+	if strings.HasSuffix(lambdaARN, "-nutrition-mcp") && !strings.HasSuffix(lambdaARN, "-usda-nutrition-mcp") {
+		return "NutritionMCP", "Multi-provider nutrition lookup (USDA, OFF, FatSecret) for the agent.", getNutritionMCPSchema()
+	}
+	return "USDANutritionTools", "Tools for accessing USDA Food Data Central nutrition data", getUSDAActionSchema()
 }
