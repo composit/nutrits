@@ -28,12 +28,24 @@ failed=0
 invoke() {
   local payload_file="$1"
   local out="$2"
-  aws lambda invoke \
+  local err
+  err=$(aws lambda invoke \
     --function-name "$fn" \
     --cli-binary-format raw-in-base64-out \
     --payload "file://$payload_file" \
     "$out" \
-    --output text --query 'StatusCode' >/dev/null
+    --output text --query 'StatusCode' 2>&1) || {
+    echo "  ✗ aws lambda invoke failed:" >&2
+    echo "    $err" >&2
+    if [[ "$err" == *"sso"* || "$err" == *"Token"* ]]; then
+      echo "    -> run 'aws sso login' and try again" >&2
+    fi
+    exit 1
+  }
+  if [ ! -s "$out" ]; then
+    echo "  ✗ Lambda returned no body (invoke exit code 0 but $out is empty)" >&2
+    exit 1
+  fi
   # Bedrock wraps the actual body under .response.responseBody["application/json"].body
   # which is itself a JSON string. Unwrap it.
   jq -r '.response.responseBody["application/json"].body' "$out"
