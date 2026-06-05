@@ -187,46 +187,6 @@ func (s *MealsStore) GetByID(mealID, userID int) (*models.MealAnalysis, error) {
 	return &m, nil
 }
 
-// Insert creates a new meal record in the database (legacy method, kept for compatibility).
-func (s *MealsStore) Insert(userID int, correlationID, description, analysis string, nutrition models.NutritionalData, rawUSDAData json.RawMessage, eatenAt time.Time) (int, error) {
-	var mealID int
-	err := s.db.QueryRow(`
-		INSERT INTO meals (user_id, correlation_id, description, analysis, status, calories, protein_g, carbohydrates_g, fat_g,
-			fiber_g, sugar_g, saturated_fat_g, sodium_mg, cholesterol_mg, vitamin_a_mcg,
-			vitamin_c_mg, vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg, raw_usda_data, eaten_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
-		RETURNING id`,
-		userID,
-		correlationID,
-		description,
-		analysis,
-		MealStatusCompleted,
-		nutrition.Calories,
-		nutrition.Protein,
-		nutrition.Carbohydrates,
-		nutrition.Fat,
-		nutrition.Fiber,
-		nutrition.Sugar,
-		nutrition.SaturatedFat,
-		nutrition.Sodium,
-		nutrition.Cholesterol,
-		nutrition.VitaminA,
-		nutrition.VitaminC,
-		nutrition.VitaminD,
-		nutrition.Calcium,
-		nutrition.Iron,
-		nutrition.Potassium,
-		rawUSDAData,
-		eatenAt,
-	).Scan(&mealID)
-
-	if err != nil {
-		return 0, fmt.Errorf("failed to insert meal: %w", err)
-	}
-
-	return mealID, nil
-}
-
 // GetUserMeals retrieves meal history for a specific user.
 func (s *MealsStore) GetUserMeals(userID, limit int) ([]models.MealAnalysis, error) {
 	rows, err := s.db.Query(`

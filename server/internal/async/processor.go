@@ -10,6 +10,7 @@ import (
 	"github.com/mr_mattr/nutrits/server/internal/ai"
 	"github.com/mr_mattr/nutrits/server/internal/db"
 	"github.com/mr_mattr/nutrits/server/internal/jobs"
+	"github.com/mr_mattr/nutrits/server/internal/util"
 	"github.com/mr_mattr/nutrits/server/models"
 )
 
@@ -120,8 +121,8 @@ Make your best estimate based on typical serving sizes and common preparations i
 		RawUSDAData json.RawMessage        `json:"raw_usda_data,omitempty"`
 	}
 
-	jsonResponse := extractJSON(response)
-	nonJSONText := extractNonJSON(response, jsonResponse)
+	jsonResponse := util.ExtractJSON(response)
+	nonJSONText := util.ExtractNonJSON(response, jsonResponse)
 
 	if jsonResponse == "" {
 		logger.Error("No JSON found in agent response", "response", response)
@@ -183,45 +184,4 @@ func (p *Processor) failMealAnalysis(ctx context.Context, logger *slog.Logger, j
 	if jobID != "" {
 		_ = p.jobsStore.Fail(ctx, jobID, errorMessage)
 	}
-}
-
-// extractJSON extracts JSON from a response string (copied from handlers).
-func extractJSON(response string) string {
-	// Find the first { and last }
-	start := -1
-	end := -1
-	braceCount := 0
-
-	for i, c := range response {
-		if c == '{' {
-			if start == -1 {
-				start = i
-			}
-			braceCount++
-		} else if c == '}' {
-			braceCount--
-			if braceCount == 0 && start != -1 {
-				end = i + 1
-				break
-			}
-		}
-	}
-
-	if start != -1 && end != -1 {
-		return response[start:end]
-	}
-	return ""
-}
-
-// extractNonJSON extracts non-JSON text from a response.
-func extractNonJSON(response, jsonPart string) string {
-	if jsonPart == "" {
-		return response
-	}
-	// Return text before the JSON
-	idx := len(response) - len(jsonPart)
-	if idx > 0 {
-		return response[:idx]
-	}
-	return ""
 }

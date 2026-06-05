@@ -6,13 +6,15 @@ packages:
   - nodejs
   - npm
 sources:
-  - https://git.sr.ht/~mr_mattr/nutrits
+  - git@git.sr.ht:~mr_mattr/nutrits
 secrets:
   # ~/.aws/credentials — nutrits-ci-deploy IAM user
   # Create at https://builds.sr.ht/secrets with credentials from:
   #   aws ssm get-parameter --name /nutrits/ci/deploy/access-key-id --with-decryption
   #   aws ssm get-parameter --name /nutrits/ci/deploy/secret-access-key --with-decryption
   - 78afc3f5-8a05-4894-9819-a3230edfb8be
+  # ssh key
+  - ff9bdfd3-cf9a-41e5-bd34-0b5ca3771686
 environment:
   ARTIFACT_BUCKET: nutrits-artifacts
   AWS_DEFAULT_REGION: us-east-1
@@ -20,7 +22,9 @@ environment:
 tasks:
   - determine-env: |
       cd nutrits
-      branch="$(git rev-parse --abbrev-ref HEAD)"
+      # GIT_REF is set by git.sr.ht (e.g. refs/heads/staging)
+      branch="${GIT_REF#refs/heads/}"
+      echo "Detected branch: $branch"
       case "$branch" in
         main)    env=prod ;;
         staging) env=staging ;;
@@ -39,7 +43,7 @@ tasks:
         changed="(initial)"
       fi
 
-      # any server/ change → both lambdas
+      # server/ change → server lambda
       if echo "$changed" | grep -q '(initial)' ||
          echo "$changed" | grep -qE '^server/'; then
         touch ~/.build-server
@@ -52,72 +56,21 @@ tasks:
       fi
 
       echo "Components to deploy:"
-      [ -f ~/.build-server ] && echo "  - server (both lambdas)"
+      [ -f ~/.build-server ] && echo "  - server"
       [ -f ~/.build-ui ]     && echo "  - ui"
       if [ ! -f ~/.build-server ] && [ ! -f ~/.build-ui ]; then
         echo "  (none changed — nothing to deploy)"
         complete-build
       fi
-  - build-lambdas: |
-      [ -f ~/.build-server ] || exit 0
-      mkdir -p nutrits/build
-      echo "Building server lambda..."
-      cd nutrits/server
-      GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o ../build/bootstrap .
-      cd ../build && zip -qj function.zip bootstrap && rm bootstrap
-      echo "OK: build/function.zip"
-      echo "Building USDA MCP lambda..."
-      cd ../server/cmd/usda-mcp
-      GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o ../../../build/mcp-bootstrap main.go
-      cd ../../../build && zip -qj usda-mcp-function.zip mcp-bootstrap && rm mcp-bootstrap
-      echo "OK: build/usda-mcp-function.zip"
-  - build-ui: |
-      [ -f ~/.build-ui ] || exit 0
-      cd nutrits/ui
-      echo "Building UI..."
-      npm ci
-      npm run build
-      tar -czf ../build/ui-dist.tar.gz -C dist .
-      echo "OK: build/ui-dist.tar.gz"
-  - deploy-lambdas: |
+  - deploy-server: |
       [ -f ~/.build-server ] || exit 0
       cd nutrits
-      env="$(cat ~/.deploy-env)"
-      version="$(git rev-parse --short HEAD)"
-      echo "Publishing and deploying lambdas to $env..."
-      aws s3 cp build/function.zip "s3://$ARTIFACT_BUCKET/server/$version/function.zip" --quiet
-      aws s3 cp build/usda-mcp-function.zip "s3://$ARTIFACT_BUCKET/usda-mcp/$version/usda-mcp-function.zip" --quiet
-      for pair in "bedrock-processor:server/$version/function.zip" "usda-nutrition-mcp:usda-mcp/$version/usda-mcp-function.zip"; do
-        name="${pair%%:*}"
-        key="${pair#*:}"
-        fn="${PROJECT}-${env}-${name}"
-        echo "  Updating $fn..."
-        aws lambda update-function-code \
-          --function-name "$fn" \
-          --s3-bucket "$ARTIFACT_BUCKET" \
-          --s3-key "$key" \
-          --output text --query 'FunctionArn'
-      done
-      echo "OK: both lambdas updated to $version"
+      ./scripts/deploy-server.sh "$(cat ~/.deploy-env)"
+  - deploy-nutrition-mcp: |
+      [ -f ~/.build-server ] || exit 0
+      cd nutrits
+      ./scripts/deploy-nutrition-mcp.sh "$(cat ~/.deploy-env)"
   - deploy-ui: |
       [ -f ~/.build-ui ] || exit 0
       cd nutrits
-      env="$(cat ~/.deploy-env)"
-      bucket="${PROJECT}-frontend-${env}"
-      echo "Deploying UI to s3://$bucket..."
-      tar -xzf build/ui-dist.tar.gz -C build/ui-dist
-      aws s3 sync build/ui-dist "s3://$bucket" --delete --quiet
-      # Invalidate CloudFront cache
-      dist_id="$(aws cloudfront list-distributions \
-        --query "DistributionList.Items[?Origins.Items[?Id=='S3-${bucket}']].Id | [0]" \
-        --output text)"
-      if [ -n "$dist_id" ] && [ "$dist_id" != "None" ]; then
-        aws cloudfront create-invalidation \
-          --distribution-id "$dist_id" \
-          --paths "/*" \
-          --output text --query 'Invalidation.Id'
-        echo "OK: CloudFront invalidation created for $dist_id"
-      else
-        echo "Warning: could not find CloudFront distribution for $bucket"
-      fi
-      echo "OK: UI deployed to $env"
+      ./scripts/deploy-ui.sh "$(cat ~/.deploy-env)"
