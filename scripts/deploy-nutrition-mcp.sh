@@ -17,8 +17,14 @@ mkdir -p "$build_dir"
 
 echo "Building Nutrition MCP lambda..."
 cd "$REPO_ROOT/server/cmd/nutrition-mcp"
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o "$build_dir/nutrition-mcp-bootstrap" main.go
-cd "$build_dir" && zip -qj nutrition-mcp-function.zip nutrition-mcp-bootstrap && rm nutrition-mcp-bootstrap
+# The provided.al2023 runtime execs a file named exactly "bootstrap" at the
+# zip root (the Lambda `handler` setting is ignored for custom runtimes).
+# Build to a per-lambda subdir so the "bootstrap" name can't collide with
+# other lambda builds sharing $build_dir.
+mcp_build="$build_dir/nutrition-mcp"
+mkdir -p "$mcp_build"
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o "$mcp_build/bootstrap" main.go
+(cd "$mcp_build" && zip -qj "$build_dir/nutrition-mcp-function.zip" bootstrap) && rm -rf "$mcp_build"
 echo "OK: build/nutrition-mcp-function.zip"
 
 echo "Publishing to S3..."

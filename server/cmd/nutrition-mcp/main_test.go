@@ -55,7 +55,7 @@ func TestHandleRequest_BarcodeOK(t *testing.T) {
 		APIPath:    "/barcode",
 		HTTPMethod: "POST",
 		RequestBody: map[string]map[string]any{
-			"application/json": {"properties": []any{map[string]any{"name": "barcode", "value": "3017620422003"}}},
+			"content": {"application/json": map[string]any{"properties": []any{map[string]any{"name": "barcode", "value": "3017620422003"}}}},
 		},
 	}
 	resp, err := h.handle(context.Background(), req)
@@ -80,11 +80,11 @@ func TestHandleRequest_SearchOK(t *testing.T) {
 		APIPath:    "/search",
 		HTTPMethod: "POST",
 		RequestBody: map[string]map[string]any{
-			"application/json": {"properties": []any{
+			"content": {"application/json": map[string]any{"properties": []any{
 				map[string]any{"name": "query", "value": "apple"},
 				map[string]any{"name": "hint", "value": ""},
 				map[string]any{"name": "maxResults", "value": float64(1)},
-			}},
+			}}},
 		},
 	}
 	resp, err := h.handle(context.Background(), req)
@@ -126,7 +126,7 @@ func TestHandleRequest_BarcodeMissingParam_400(t *testing.T) {
 		APIPath:    "/barcode",
 		HTTPMethod: "POST",
 		RequestBody: map[string]map[string]any{
-			"application/json": {"properties": []any{}},
+			"content": {"application/json": map[string]any{"properties": []any{}}},
 		},
 	}
 	resp, err := h.handle(context.Background(), req)
@@ -148,7 +148,7 @@ func TestHandleRequest_SearchMissingQuery_400(t *testing.T) {
 		APIPath:    "/search",
 		HTTPMethod: "POST",
 		RequestBody: map[string]map[string]any{
-			"application/json": {"properties": []any{}},
+			"content": {"application/json": map[string]any{"properties": []any{}}},
 		},
 	}
 	resp, err := h.handle(context.Background(), req)
@@ -190,6 +190,42 @@ func TestHandleRequest_PascalCaseRequestBody(t *testing.T) {
 	}
 	if !strings.Contains(resp.Response.ResponseBody["application/json"].Body, `"source":"off"`) {
 		t.Errorf("expected off source in body: %s", resp.Response.ResponseBody["application/json"].Body)
+	}
+}
+
+// TestHandleRequest_RealBedrockContentWrapper exercises the shape AWS Bedrock
+// actually sends for an OpenAPI action group: requestBody.content["application/json"].properties.
+// The lowercase "content" wrapper MUST be traversed (see the proven-working
+// usda-mcp Format 1 and scripts/smoke-test-nutrition-mcp.sh).
+func TestHandleRequest_RealBedrockContentWrapper(t *testing.T) {
+	t.Parallel()
+	usdaProv := &stubProvider{src: nutrition.SourceUSDA, searchRsp: []nutrition.NormalizedFood{*highApple(nutrition.SourceUSDA)}}
+	router := nutrition.NewRouter(nutrition.RouterConfig{USDA: usdaProv})
+	h := &handler{router: router, logger: ql()}
+
+	req := bedrockRequest{
+		APIPath:    "/search",
+		HTTPMethod: "POST",
+		RequestBody: map[string]map[string]any{
+			"content": {
+				"application/json": map[string]any{
+					"properties": []any{
+						map[string]any{"name": "query", "value": "apple"},
+						map[string]any{"name": "maxResults", "value": float64(1)},
+					},
+				},
+			},
+		},
+	}
+	resp, err := h.handle(context.Background(), req)
+	if err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	if resp.Response.HTTPStatusCode != 200 {
+		t.Fatalf("status=%d body=%s", resp.Response.HTTPStatusCode, resp.Response.ResponseBody["application/json"].Body)
+	}
+	if !strings.Contains(resp.Response.ResponseBody["application/json"].Body, `"source":"usda"`) {
+		t.Errorf("expected usda source in body: %s", resp.Response.ResponseBody["application/json"].Body)
 	}
 }
 
@@ -305,7 +341,7 @@ func TestHandleRequest_BarcodeReturnsCachedResponse(t *testing.T) {
 		APIPath:    "/barcode",
 		HTTPMethod: "POST",
 		RequestBody: map[string]map[string]any{
-			"application/json": {"properties": []any{map[string]any{"name": "barcode", "value": "3017620422003"}}},
+			"content": {"application/json": map[string]any{"properties": []any{map[string]any{"name": "barcode", "value": "3017620422003"}}}},
 		},
 	}
 	resp, err := h.handle(context.Background(), req)
@@ -335,7 +371,7 @@ func TestHandleRequest_HighConfidenceResultIsCached(t *testing.T) {
 		APIPath:    "/barcode",
 		HTTPMethod: "POST",
 		RequestBody: map[string]map[string]any{
-			"application/json": {"properties": []any{map[string]any{"name": "barcode", "value": "1234567890"}}},
+			"content": {"application/json": map[string]any{"properties": []any{map[string]any{"name": "barcode", "value": "1234567890"}}}},
 		},
 	}
 	resp, err := h.handle(context.Background(), req)

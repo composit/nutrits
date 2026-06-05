@@ -236,9 +236,22 @@ func extractIntParam(req bedrockRequest, name string, def int) int {
 }
 
 // propertyValue searches the lowercase "content" format for a named property.
+//
+// The real Bedrock shape is requestBody.content["application/json"].properties,
+// i.e. body = {"content": {"application/json": {"properties": [{name,value}]}}}.
+// We must traverse the content wrapper and the content-type level to reach
+// properties (matching the proven-working usda-mcp Format 1).
 func propertyValue(body map[string]map[string]any, name string) any {
-	for _, content := range body {
-		if props, ok := content["properties"].([]any); ok {
+	for _, contentTypes := range body {
+		for _, appJSON := range contentTypes {
+			appMap, ok := appJSON.(map[string]any)
+			if !ok {
+				continue
+			}
+			props, ok := appMap["properties"].([]any)
+			if !ok {
+				continue
+			}
 			for _, p := range props {
 				if pm, ok := p.(map[string]any); ok {
 					if n, _ := pm["name"].(string); n == name {
