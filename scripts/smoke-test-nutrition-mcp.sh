@@ -28,27 +28,44 @@ failed=0
 invoke() {
   local payload_file="$1"
   local out="$2"
-  local err
-  err=$(aws lambda invoke \
+  local meta
+  meta=$(aws lambda invoke \
     --function-name "$fn" \
     --cli-binary-format raw-in-base64-out \
     --payload "file://$payload_file" \
     "$out" \
-    --output text --query 'StatusCode' 2>&1) || {
+    --output json --query '{StatusCode:StatusCode,FunctionError:FunctionError}' 2>&1) || {
     echo "  ✗ aws lambda invoke failed:" >&2
-    echo "    $err" >&2
-    if [[ "$err" == *"sso"* || "$err" == *"Token"* ]]; then
+    echo "    $meta" >&2
+    if [[ "$meta" == *"sso"* || "$meta" == *"Token"* ]]; then
       echo "    -> run 'aws sso login' and try again" >&2
     fi
     exit 1
   }
+  local fn_err
+  fn_err=$(echo "$meta" | jq -r '.FunctionError // ""')
+  if [ -n "$fn_err" ]; then
+    echo "  ✗ Lambda function error ($fn_err). Raw response:" >&2
+    cat "$out" >&2
+    echo >&2
+    exit 1
+  fi
   if [ ! -s "$out" ]; then
     echo "  ✗ Lambda returned no body (invoke exit code 0 but $out is empty)" >&2
     exit 1
   fi
   # Bedrock wraps the actual body under .response.responseBody["application/json"].body
-  # which is itself a JSON string. Unwrap it.
-  jq -r '.response.responseBody["application/json"].body' "$out"
+  # which is itself a JSON string. Unwrap it. If the unwrap returns null, dump
+  # the raw response so the operator can see what shape actually came back.
+  local body
+  body=$(jq -r '.response.responseBody["application/json"].body' "$out")
+  if [ "$body" = "null" ]; then
+    echo "  ✗ Could not find .response.responseBody[\"application/json\"].body in Lambda output." >&2
+    echo "    Raw response:" >&2
+    sed 's/^/      /' "$out" >&2
+    exit 1
+  fi
+  echo "$body"
 }
 
 # --------------------------------------------------------------------------
