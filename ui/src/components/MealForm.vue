@@ -7,6 +7,20 @@
       </p>
       
       <form @submit.prevent="analyzeMeal" class="meal-form">
+        <div class="photo-section">
+          <button v-if="!image.previewUrl" type="button" class="photo-button" @click="triggerFilePicker" :disabled="isLoading">
+            📷 Add photo
+          </button>
+          <div v-else class="photo-preview">
+            <img :src="image.previewUrl" alt="meal photo" />
+            <button type="button" class="photo-remove" @click="image.reset()" :disabled="isLoading">✕</button>
+            <div class="photo-stage" v-if="image.stage === 'uploading'">Uploading…</div>
+            <div class="photo-stage" v-else-if="image.stage === 'describing'">Looking at your photo…</div>
+            <div class="photo-error" v-if="image.error">{{ image.error }}</div>
+          </div>
+          <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="onFileSelected" />
+        </div>
+
         <div class="form-row">
           <div class="form-group flex-grow">
             <label for="meal-description" class="form-label">
@@ -47,7 +61,7 @@
         <button 
           type="submit" 
           class="analyze-btn"
-          :disabled="isLoading || !mealDescription.trim()"
+          :disabled="isLoading || !mealDescription.trim() || image.stage === 'uploading' || image.stage === 'describing'"
           :class="{ 'loading': isLoading }"
         >
           <span v-if="isLoading" class="loading-spinner"></span>
@@ -126,8 +140,9 @@
 </template>
 
 <script>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, reactive } from 'vue'
 import { submitMealForAnalysis, waitForMealAnalysis, deleteMeal } from '../services/api'
+import { useMealImage } from '../composables/useMealImage'
 
 export default {
   name: 'MealForm',
@@ -138,6 +153,22 @@ export default {
     const isLoading = ref(false)
     const analysisResult = ref(null)
     const error = ref('')
+    const image = reactive(useMealImage())
+    const fileInput = ref(null)
+    const triggerFilePicker = () => fileInput.value?.click()
+
+    const onFileSelected = async (e) => {
+      const f = e.target.files?.[0]
+      if (!f) return
+      const description = await image.selectFile(f, mealDescription.value)
+      if (description) {
+        mealDescription.value = mealDescription.value
+          ? `${mealDescription.value}\n\n${description}`
+          : description
+      }
+      // reset the input so re-selecting the same file fires change
+      e.target.value = ''
+    }
     
     // Get current datetime in local timezone for default and max values
     const getCurrentDateTime = () => {
@@ -163,14 +194,19 @@ export default {
         const eatenAt = new Date(mealDateTime.value).toISOString()
         const description = mealDescription.value
 
+        // Capture image key before resetting form fields
+        const imageS3Key = image.s3Key
+
         // Clear form fields immediately for better UX
         mealDescription.value = ''
         mealDateTime.value = getCurrentDateTime()
+        image.reset()
 
         // Submit meal for analysis - returns immediately with job_id
         const response = await submitMealForAnalysis({
           description: description,
-          eaten_at: eatenAt
+          eaten_at: eatenAt,
+          ...(imageS3Key ? { image_s3_key: imageS3Key } : {}),
         })
 
         const submitResult = response.data
@@ -273,7 +309,12 @@ export default {
       error,
       analyzeMeal,
       clearResult,
-      confirmDelete
+      confirmDelete,
+      // photo input:
+      image,
+      fileInput,
+      triggerFilePicker,
+      onFileSelected,
     }
   }
 }
@@ -598,22 +639,42 @@ export default {
     margin: 0 1rem;
     padding: 1.5rem;
   }
-  
+
   .form-title {
     font-size: 1.5rem;
   }
-  
+
   .form-row {
     flex-direction: column;
   }
-  
+
   .datetime-group {
     flex: 1 1 auto;
     width: 100%;
   }
-  
+
   .nutrition-grid {
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+.photo-section { margin-bottom: 1rem; }
+.photo-button {
+  background: #f0f4ff; border: 2px dashed #b4c5ff; color: #4458a8;
+  padding: 0.75rem 1.25rem; border-radius: 10px; cursor: pointer;
+  font-size: 1rem; font-weight: 500;
+}
+.photo-button:hover:not(:disabled) { background: #e4ebff; }
+.photo-preview {
+  position: relative; display: inline-block;
+  border: 1px solid #e1e5e9; border-radius: 10px; overflow: hidden;
+}
+.photo-preview img { display: block; max-width: 240px; max-height: 240px; }
+.photo-remove {
+  position: absolute; top: 6px; right: 6px;
+  background: rgba(0,0,0,0.6); color: white; border: none;
+  border-radius: 50%; width: 28px; height: 28px; cursor: pointer; font-size: 1rem;
+}
+.photo-stage { padding: 0.5rem 0.75rem; font-size: 0.875rem; color: #555; background: #f8f9ff; }
+.photo-error { padding: 0.5rem 0.75rem; font-size: 0.875rem; color: #c33; background: #fee; }
 </style>

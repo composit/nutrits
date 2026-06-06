@@ -13,6 +13,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime"
+	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
@@ -23,6 +24,7 @@ import (
 	"github.com/mr_mattr/nutrits/server/internal/db"
 	"github.com/mr_mattr/nutrits/server/internal/handlers"
 	"github.com/mr_mattr/nutrits/server/internal/jobs"
+	"github.com/mr_mattr/nutrits/server/internal/storage"
 )
 
 var (
@@ -68,10 +70,17 @@ func NewApp(ctx context.Context, logger *slog.Logger) (*App, error) {
 	mealsStore := db.NewMealsStore(app.database)
 	usersStore := db.NewUsersStore(app.database)
 	bedrockAgentClient := bedrockagentruntime.NewFromConfig(cfg)
+	bedrockRuntimeClient := bedrockruntime.NewFromConfig(cfg)
 	dynamoClient := dynamodb.NewFromConfig(cfg)
 	lambdaClient := lambda.NewFromConfig(cfg)
 	aiAgent := ai.NewNutritionAgent(bedrockAgentClient)
+	visionAgent := ai.NewVisionAgent(bedrockRuntimeClient)
 	jobsStore := jobs.NewStore(dynamoClient)
+
+	s3Store, err := storage.New(ctx, logger)
+	if err != nil {
+		return nil, fmt.Errorf("failed to initialize S3 storage: %w", err)
+	}
 
 	// Create async processor for handling async Lambda invocations
 	app.asyncProcessor = async.NewProcessor(mealsStore, usersStore, aiAgent, jobsStore, logger)
@@ -85,9 +94,12 @@ func NewApp(ctx context.Context, logger *slog.Logger) (*App, error) {
 	authHandler := handlers.NewAuthHandler(usersStore)
 	jobsHandler := handlers.NewJobsHandler(jobsStore)
 	goalsHandler := handlers.NewGoalsHandler(usersStore)
+	uploadsHandler := handlers.NewUploadsHandler(s3Store)
+	describeHandler := handlers.NewDescribeHandler(s3Store, visionAgent)
+	mealImageHandler := handlers.NewMealImageHandler(mealsStore, s3Store)
 
 	// Create router (implements http.Handler)
-	app.router = handlers.NewRouter(logger, mealsHandler, chatHandler, authHandler, jobsHandler, goalsHandler)
+	app.router = handlers.NewRouter(logger, mealsHandler, chatHandler, authHandler, jobsHandler, goalsHandler, uploadsHandler, describeHandler, mealImageHandler)
 
 	logger.Info("Application initialized successfully")
 	return app, nil
@@ -213,6 +225,7 @@ func validateConfig(logger *slog.Logger) error {
 		requiredVars["DB_USER"] = os.Getenv("DB_USER")
 		requiredVars["DB_NAME"] = os.Getenv("DB_NAME")
 		requiredVars["DB_PASSWORD"] = os.Getenv("DB_PASSWORD")
+		requiredVars["MEAL_IMAGES_BUCKET"] = os.Getenv("MEAL_IMAGES_BUCKET")
 	} else {
 		logger.Info("Running in production mode")
 		requiredVars["DB_SECRET_ARN"] = os.Getenv("DB_SECRET_ARN")
@@ -220,6 +233,8 @@ func validateConfig(logger *slog.Logger) error {
 		requiredVars["AWS_REGION"] = os.Getenv("AWS_REGION")
 		requiredVars["AWS_ACCOUNT_ID"] = os.Getenv("AWS_ACCOUNT_ID")
 		requiredVars["PROJECT_NAME"] = os.Getenv("PROJECT_NAME")
+		requiredVars["MEAL_IMAGES_BUCKET"] = os.Getenv("MEAL_IMAGES_BUCKET")
+		requiredVars["BEDROCK_VISION_MODEL_ID"] = os.Getenv("BEDROCK_VISION_MODEL_ID")
 	}
 
 	var missing []string
