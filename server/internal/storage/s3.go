@@ -60,7 +60,21 @@ func New(ctx context.Context, logger *slog.Logger) (*S3, error) {
 		})
 	}
 	client := s3.NewFromConfig(cfg, optFns...)
-	presigner := sdkPresigner{p: s3.NewPresignClient(client)}
+
+	// Presigning uses a browser-facing endpoint when S3_PUBLIC_ENDPOINT_URL is set.
+	// SigV4 signs the host, so the presigned URL host must match the host the browser
+	// will actually hit. In local dev the api-server reaches minio as "minio:9000",
+	// but the browser (on the host) reaches it as "localhost:9000". Server-side reads
+	// (GetObject) keep using the internal endpoint via `client`.
+	presignClient := client
+	if pub := os.Getenv("S3_PUBLIC_ENDPOINT_URL"); pub != "" {
+		logger.Info("Using public S3 endpoint for presigning", "endpoint", pub)
+		presignClient = s3.NewFromConfig(cfg, func(o *s3.Options) {
+			o.BaseEndpoint = aws.String(pub)
+			o.UsePathStyle = true
+		})
+	}
+	presigner := sdkPresigner{p: s3.NewPresignClient(presignClient)}
 	return &S3{bucket: bucket, presigner: presigner, objects: client}, nil
 }
 
