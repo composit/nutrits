@@ -77,10 +77,11 @@ aws s3 cp "s3://__BUCKET__/__S3_KEY__" migrate.tgz --region __REGION__
 tar xzf migrate.tgz
 CONFIG="$(aws secretsmanager get-secret-value --secret-id __SECRET_ID__ \
   --query SecretString --output text --region __REGION__)"
-export DB_HOST="$(echo "$CONFIG" | jq -r '.host')"
-export DB_PORT="$(echo "$CONFIG" | jq -r '.port')"
-export DB_USER="$(echo "$CONFIG" | jq -r '.username')"
-export DB_PASSWORD="$(echo "$CONFIG" | jq -r '.password')"
+DB_HOST="$(echo "$CONFIG" | jq -r '.host')"
+DB_PORT="$(echo "$CONFIG" | jq -r '.port')"
+DB_USER="$(echo "$CONFIG" | jq -r '.username')"
+DB_PASSWORD="$(echo "$CONFIG" | jq -r '.password')"
+export DB_HOST DB_PORT DB_USER DB_PASSWORD
 export DB_NAME="nutritsdb"
 export DB_SCHEMA="__SCHEMA__"
 export DB_SSLMODE="require"
@@ -114,7 +115,7 @@ REMOTE
   for i in $(seq 1 75); do
     status="$(aws ssm get-command-invocation --region "$AWS_REGION" \
       --command-id "$cmd_id" --instance-id "$instance_id" \
-      --query 'Status' --output text 2>&1 || true)"
+      --query 'Status' --output text 2>/dev/null || true)"
     case "$status" in
       Success)
         echo "Migration succeeded. Output:"
