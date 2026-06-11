@@ -121,7 +121,7 @@ REMOTE
         echo "Migration succeeded. Output:"
         aws ssm get-command-invocation --region "$AWS_REGION" \
           --command-id "$cmd_id" --instance-id "$instance_id" \
-          --query 'StandardOutputContent' --output text
+          --query 'StandardOutputContent' --output text || true
         exit 0
         ;;
       Failed|TimedOut|Cancelled)
