@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -501,4 +502,40 @@ func TestFirstServing_SingleObject(t *testing.T) {
 		t.Fatal("Kcal is nil; single-object serving was not parsed")
 	}
 	approx(t, "Kcal", *result.Nutrition.Kcal, 200.0, 0.5)
+}
+
+// TestGetToken_RequestsBarcodeScope verifies the OAuth client_credentials request
+// asks for the "barcode" scope. Without it, FatSecret rejects food.find_id_for_barcode
+// with error 14 "Missing scope: scope 'barcode'" (observed in production).
+func TestGetToken_RequestsBarcodeScope(t *testing.T) {
+	t.Parallel()
+	var gotScope string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/connect/token") {
+			_ = r.ParseForm()
+			gotScope = r.PostFormValue("scope")
+			_, _ = w.Write([]byte(`{"access_token":"t","expires_in":86400,"token_type":"Bearer"}`))
+			return
+		}
+		// Any API call: return a barcode "not found" so LookupBarcode completes cleanly.
+		_, _ = w.Write([]byte(`{"food_id":{"value":"0"}}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	c := fatsecret.NewClient(fatsecret.Config{
+		APIBaseURL:   srv.URL,
+		OAuthBaseURL: srv.URL,
+		ClientID:     "id",
+		ClientSecret: "secret",
+		Timeout:      2 * time.Second,
+	})
+
+	if _, err := c.LookupBarcode(context.Background(), quietLogger(), "3017620422003"); err != nil {
+		t.Fatalf("LookupBarcode: %v", err)
+	}
+
+	scopes := strings.Fields(gotScope)
+	if !slices.Contains(scopes, "barcode") {
+		t.Errorf("OAuth scope = %q, want it to include \"barcode\"", gotScope)
+	}
 }

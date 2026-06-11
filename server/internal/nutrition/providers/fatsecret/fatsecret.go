@@ -30,6 +30,9 @@ const (
 	invalidIPErrorCode = 21
 	// tokenRefreshLeadTime is how early to refresh the OAuth token before its real expiry.
 	tokenRefreshLeadTime = 5 * time.Minute
+	// oauthScope is the space-separated set of OAuth scopes requested for the
+	// client_credentials token. "barcode" is required for food.find_id_for_barcode.
+	oauthScope = "basic barcode"
 )
 
 // ErrIPNotAllowlisted indicates the caller's egress IP is not on the FatSecret allowlist.
@@ -90,7 +93,15 @@ func (c *Client) getToken(ctx context.Context, logger *slog.Logger) (string, err
 		return c.token, nil
 	}
 	auth := base64.StdEncoding.EncodeToString([]byte(c.cfg.ClientID + ":" + c.cfg.ClientSecret))
-	body := strings.NewReader("grant_type=client_credentials&scope=basic")
+	// "basic" covers foods.search/food.get; "barcode" is required for
+	// food.find_id_for_barcode. Without it FatSecret returns error 14
+	// ("Missing scope: scope 'barcode'") on every barcode lookup. The account
+	// plan must entitle the barcode scope for this request to be granted.
+	form := url.Values{
+		"grant_type": {"client_credentials"},
+		"scope":      {oauthScope},
+	}
+	body := strings.NewReader(form.Encode())
 	req, err := http.NewRequestWithContext(ctx, "POST", c.cfg.OAuthBaseURL+"/connect/token", body)
 	if err != nil {
 		return "", err

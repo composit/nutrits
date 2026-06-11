@@ -167,9 +167,12 @@ func (s *MealsStore) GetByID(mealID, userID int) (*models.MealAnalysis, error) {
 	var m models.MealAnalysis
 	err := s.db.QueryRow(`
 		SELECT id, user_id, correlation_id, description, COALESCE(analysis, ''), status,
-			COALESCE(error_message, ''), calories, protein_g, carbohydrates_g, fat_g,
-			fiber_g, sugar_g, saturated_fat_g, sodium_mg, cholesterol_mg, vitamin_a_mcg,
-			vitamin_c_mg, vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg, raw_usda_data, eaten_at, created_at,
+			COALESCE(error_message, ''), COALESCE(calories, 0), COALESCE(protein_g, 0),
+			COALESCE(carbohydrates_g, 0), COALESCE(fat_g, 0), COALESCE(fiber_g, 0),
+			COALESCE(sugar_g, 0), COALESCE(saturated_fat_g, 0), COALESCE(sodium_mg, 0),
+			COALESCE(cholesterol_mg, 0), COALESCE(vitamin_a_mcg, 0), COALESCE(vitamin_c_mg, 0),
+			COALESCE(vitamin_d_mcg, 0), COALESCE(calcium_mg, 0), COALESCE(iron_mg, 0),
+			COALESCE(potassium_mg, 0), COALESCE(raw_usda_data, '[]'::jsonb), eaten_at, created_at,
 			image_s3_key
 		FROM meals
 		WHERE id = $1 AND user_id = $2`, mealID, userID).Scan(

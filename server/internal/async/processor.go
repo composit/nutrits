@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/mr_mattr/nutrits/server/internal/ai"
 	"github.com/mr_mattr/nutrits/server/internal/db"
@@ -125,9 +126,15 @@ Make your best estimate based on typical serving sizes and common preparations i
 	nonJSONText := util.ExtractNonJSON(response, jsonResponse)
 
 	if jsonResponse == "" {
-		logger.Error("No JSON found in agent response", "response", response)
-		p.failMealAnalysis(ctx, logger, event.JobID, event.MealID, "Agent did not return structured data")
-		return fmt.Errorf("no JSON in agent response")
+		// The agent produced prose instead of structured data — typically a
+		// legitimate "I couldn't identify this item" (e.g. a barcode no provider
+		// recognises), not a system fault. Surface the agent's own explanation to
+		// the user and treat the event as handled: re-invoking the agent with the
+		// same input would deterministically fail again, so we return nil to avoid
+		// pointless (and costly) Lambda async retries.
+		logger.Warn("Agent returned no structured data; marking meal analysis as unavailable", "response", response)
+		p.failMealAnalysis(ctx, logger, event.JobID, event.MealID, analysisUnavailableMessage(nonJSONText))
+		return nil
 	}
 
 	logger.Info("Extracted JSON from agent response")
@@ -174,6 +181,28 @@ Make your best estimate based on typical serving sizes and common preparations i
 
 	logger.Info("Async meal processing completed successfully")
 	return nil
+}
+
+// analysisUnavailableMessage builds the user-facing failure reason for when the
+// agent could not produce structured nutrition data. It prefers the agent's own
+// natural-language explanation (e.g. "barcode not found, try entering details
+// manually") over a generic fallback so the UI can tell the user what to do next.
+func analysisUnavailableMessage(agentText string) string {
+	msg := strings.TrimSpace(agentText)
+	// The agent emits its user-facing reply inside <answer>…</answer>, preceded by
+	// internal reasoning. Surface only the answer text — not the reasoning or the
+	// raw tags.
+	if start := strings.Index(msg, "<answer>"); start != -1 {
+		inner := msg[start+len("<answer>"):]
+		if end := strings.Index(inner, "</answer>"); end != -1 {
+			inner = inner[:end]
+		}
+		msg = strings.TrimSpace(inner)
+	}
+	if msg == "" {
+		return "We couldn't identify this item. Try entering the food name and serving size manually."
+	}
+	return msg
 }
 
 // failMealAnalysis marks both the meal and job as failed.

@@ -72,3 +72,35 @@ func TestMealsStore_ImageS3KeyRoundTrip(t *testing.T) {
 		t.Errorf("image_s3_key = %q, want %q", meal.ImageS3Key.String, "meal-images/1/abc.jpg")
 	}
 }
+
+// TestMealsStore_GetByID_NullNutrition reproduces the production bug where
+// GetByID failed on meals with NULL nutrition columns (pending/failed meals never
+// get nutrition written). Symptom observed in prod:
+//
+//	Scan error on column index 7, name "calories": converting NULL to float64 is unsupported
+//
+// GetByID must COALESCE the nutrition columns (like GetUserMeals) so a
+// not-yet-analysed meal reads back with zeroed nutrition instead of erroring.
+func TestMealsStore_GetByID_NullNutrition(t *testing.T) {
+	sqlDB := newTestDB(t)
+	store := db.NewMealsStore(sqlDB)
+
+	userID := createTestUser(t, sqlDB)
+	// A pending meal has NULL calories/protein/etc. — none of the nutrition
+	// columns have been populated yet.
+	mealID, err := store.InsertPending(userID, "corr-null", "unanalysed meal", time.Now())
+	if err != nil {
+		t.Fatalf("InsertPending: %v", err)
+	}
+
+	meal, err := store.GetByID(mealID, userID)
+	if err != nil {
+		t.Fatalf("GetByID on meal with NULL nutrition: %v", err)
+	}
+	if meal == nil {
+		t.Fatal("meal not found")
+	}
+	if meal.Nutrition.Calories != 0 {
+		t.Errorf("Calories = %v, want 0 for unanalysed meal", meal.Nutrition.Calories)
+	}
+}
