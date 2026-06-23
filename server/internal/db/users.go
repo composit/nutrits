@@ -2,6 +2,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 
@@ -98,4 +99,70 @@ func (s *UsersStore) UpdateGoals(userID int, goals string) error {
 	}
 
 	return nil
+}
+
+// GetGoalTargets returns the user's optional numeric targets; nil fields when unset.
+func (s *UsersStore) GetGoalTargets(ctx context.Context, userID int) (*models.GoalTargets, error) {
+	var cal, pro, carb, fat sql.NullInt64
+	err := s.db.QueryRowContext(ctx,
+		`SELECT target_calories, target_protein_g, target_carbs_g, target_fat_g
+		 FROM users WHERE id = $1`,
+		userID,
+	).Scan(&cal, &pro, &carb, &fat)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, sql.ErrNoRows
+		}
+		return nil, fmt.Errorf("failed to get goal targets: %w", err)
+	}
+	return &models.GoalTargets{
+		Calories: nullInt64ToIntPtr(cal),
+		ProteinG: nullInt64ToIntPtr(pro),
+		CarbsG:   nullInt64ToIntPtr(carb),
+		FatG:     nullInt64ToIntPtr(fat),
+	}, nil
+}
+
+// UpdateGoalTargets writes the user's numeric targets. Nil fields are stored as NULL.
+func (s *UsersStore) UpdateGoalTargets(ctx context.Context, userID int, t *models.GoalTargets) error {
+	if t == nil {
+		t = &models.GoalTargets{}
+	}
+	result, err := s.db.ExecContext(ctx,
+		`UPDATE users
+		 SET target_calories = $1, target_protein_g = $2, target_carbs_g = $3, target_fat_g = $4,
+		     updated_at = CURRENT_TIMESTAMP
+		 WHERE id = $5`,
+		intPtrToNullInt64(t.Calories),
+		intPtrToNullInt64(t.ProteinG),
+		intPtrToNullInt64(t.CarbsG),
+		intPtrToNullInt64(t.FatG),
+		userID,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to update goal targets: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to check affected rows: %w", err)
+	}
+	if rows == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+func nullInt64ToIntPtr(n sql.NullInt64) *int {
+	if !n.Valid {
+		return nil
+	}
+	v := int(n.Int64)
+	return &v
+}
+
+func intPtrToNullInt64(p *int) sql.NullInt64 {
+	if p == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: int64(*p), Valid: true}
 }
