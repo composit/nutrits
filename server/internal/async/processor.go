@@ -75,6 +75,28 @@ Please consider these goals when analyzing the meal and providing your analysis.
 `, userGoals)
 	}
 
+	targets, terr := p.usersStore.GetGoalTargets(ctx, event.UserID)
+	if terr != nil {
+		logger.Warn("Failed to fetch goal targets, continuing without them", "error", terr)
+	} else if targets != nil {
+		var parts []string
+		if targets.Calories != nil {
+			parts = append(parts, fmt.Sprintf("%d kcal/day", *targets.Calories))
+		}
+		if targets.ProteinG != nil {
+			parts = append(parts, fmt.Sprintf("%dg protein", *targets.ProteinG))
+		}
+		if targets.CarbsG != nil {
+			parts = append(parts, fmt.Sprintf("%dg carbs", *targets.CarbsG))
+		}
+		if targets.FatG != nil {
+			parts = append(parts, fmt.Sprintf("%dg fat", *targets.FatG))
+		}
+		if len(parts) > 0 {
+			goalsContext += fmt.Sprintf("\nDaily targets: %s.\n", strings.Join(parts, ", "))
+		}
+	}
+
 	prompt := fmt.Sprintf(`%sAnalyze the nutritional content of the following meal: "%s"
 
 Please provide a detailed nutritional analysis. You should use the USDA nutrition database (via MCP if available) to get accurate nutritional information for the ingredients.
