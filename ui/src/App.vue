@@ -2,6 +2,7 @@
 import { ref, onMounted } from 'vue'
 import LoginForm from './components/LoginForm.vue'
 import TabBar from './components/TabBar.vue'
+import TodayView from './views/TodayView.vue'
 import { fetchMealHistory } from './services/api'
 import { useAuth } from './stores/auth'
 
@@ -37,7 +38,6 @@ const handleMealAnalyzed = (completed) => {
   if (i !== -1) meals.value[i] = { ...meals.value[i], ...completed, status: 'completed' }
   else meals.value.unshift(completed)
 }
-// eslint-disable-next-line no-unused-vars
 const handleMealDeleted = (id) => { meals.value = meals.value.filter((m) => m.id !== id) }
 const handleLoginSuccess = () => loadMealHistory()
 const handleLogout = () => { logout(); meals.value = []; historyError.value = '' }
@@ -55,10 +55,14 @@ onMounted(() => {
 
   <div v-else class="app-shell">
     <main class="content">
-      <section v-if="activeTab === 'today'" class="view">
-        <h1 class="view-title">Today</h1>
-        <p class="placeholder">Today view — added in Task 7.</p>
-      </section>
+      <TodayView
+        v-if="activeTab === 'today'"
+        :meals="meals"
+        :targets="null"
+        @log="showLog = true"
+        @delete="handleMealDeleted"
+        @retry="() => {}"
+      />
       <section v-else-if="activeTab === 'history'" class="view">
         <h1 class="view-title">History</h1>
         <p class="placeholder">History view — added in Task 10.</p>
