@@ -6,6 +6,7 @@ import TabBar from './components/TabBar.vue'
 import TodayView from './views/TodayView.vue'
 import HistoryView from './views/HistoryView.vue'
 import GoalsView from './views/GoalsView.vue'
+import InsightsView from './views/InsightsView.vue'
 import { fetchMealHistory, getUserGoals } from './services/api'
 import { useAuth } from './stores/auth'
 
@@ -83,10 +84,7 @@ onMounted(async () => {
         @delete="handleMealDeleted"
         @retry="() => {}"
       />
-      <section v-else-if="activeTab === 'insights'" class="view">
-        <h1 class="view-title">Insights</h1>
-        <p class="placeholder">Insights view — added in Task 16.</p>
-      </section>
+      <InsightsView v-else-if="activeTab === 'insights'" />
       <GoalsView
         v-else-if="activeTab === 'goals'"
         @targets-updated="targets = $event"
