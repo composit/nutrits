@@ -1,0 +1,64 @@
+:root {
+  /* Color */
+  --bg: #faf6f0;
+  --surface: #ffffff;
+  --surface-2: #f3ece2;
+  --accent: #ef8a4d;
+  --accent-strong: #e3702c;
+  --text: #2c2419;
+  --text-muted: #8a7d6b;
+  --border: #ece2d4;
+  --success: #2f9e6b;
+  --error: #d6453a;
+  --error-bg: #fbe9e7;
+
+  /* Macro accent hues (used by MacroBar) */
+  --macro-protein: #ef8a4d;
+  --macro-carbs: #e6a86b;
+  --macro-fat: #d99e7a;
+
+  /* Spacing scale */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+
+  /* Radii */
+  --r-sm: 8px;
+  --r-md: 14px;
+  --r-lg: 22px;
+  --r-pill: 999px;
+
+  /* Shadows */
+  --shadow-sm: 0 2px 10px rgba(60, 40, 20, 0.06);
+  --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.14);
+
+  /* Type scale */
+  --fs-xs: 12px;
+  --fs-sm: 14px;
+  --fs-md: 16px;
+  --fs-lg: 20px;
+  --fs-xl: 26px;
+  --fs-2xl: 32px;
+
+  /* Layout */
+  --tabbar-h: 64px;
+  --maxw: 480px;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+#app { min-height: 100vh; min-height: 100dvh; }
+
+button { font-family: inherit; cursor: pointer; }
+input, textarea, select { font-family: inherit; }
