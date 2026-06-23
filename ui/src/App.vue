@@ -5,12 +5,14 @@ import LogSheet from './components/LogSheet.vue'
 import TabBar from './components/TabBar.vue'
 import TodayView from './views/TodayView.vue'
 import HistoryView from './views/HistoryView.vue'
-import { fetchMealHistory } from './services/api'
+import GoalsView from './views/GoalsView.vue'
+import { fetchMealHistory, getUserGoals } from './services/api'
 import { useAuth } from './stores/auth'
 
 const { isAuthenticated, logout, loadAuth } = useAuth()
 
 const meals = ref([])
+const targets = ref(null)
 const isLoadingHistory = ref(false)
 const historyError = ref('')
 const activeTab = ref('today')
@@ -46,9 +48,17 @@ const handleMealDeleted = (id) => { meals.value = meals.value.filter((m) => m.id
 const handleLoginSuccess = () => loadMealHistory()
 const handleLogout = () => { logout(); meals.value = []; historyError.value = '' }
 
-onMounted(() => {
+onMounted(async () => {
   loadAuth()
-  if (isAuthenticated.value) loadMealHistory()
+  if (isAuthenticated.value) {
+    await loadMealHistory()
+    try {
+      const { data } = await getUserGoals()
+      targets.value = data?.targets || null
+    } catch (e) {
+      console.error('Failed to preload goal targets:', e)
+    }
+  }
 })
 </script>
 
@@ -62,7 +72,7 @@ onMounted(() => {
       <TodayView
         v-if="activeTab === 'today'"
         :meals="meals"
-        :targets="null"
+        :targets="targets"
         @log="showLog = true"
         @delete="handleMealDeleted"
         @retry="() => {}"
@@ -77,10 +87,10 @@ onMounted(() => {
         <h1 class="view-title">Insights</h1>
         <p class="placeholder">Insights view — added in Task 16.</p>
       </section>
-      <section v-else-if="activeTab === 'goals'" class="view">
-        <h1 class="view-title">Goals</h1>
-        <p class="placeholder">Goals view — added in Task 15.</p>
-      </section>
+      <GoalsView
+        v-else-if="activeTab === 'goals'"
+        @targets-updated="targets = $event"
+      />
     </main>
 
     <TabBar :active="activeTab" @navigate="activeTab = $event" @log="showLog = true" />
