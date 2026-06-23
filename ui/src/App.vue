@@ -7,7 +7,7 @@ import TodayView from './views/TodayView.vue'
 import HistoryView from './views/HistoryView.vue'
 import GoalsView from './views/GoalsView.vue'
 import InsightsView from './views/InsightsView.vue'
-import { fetchMealHistory, getUserGoals, deleteMeal, reanalyzeMeal } from './services/api'
+import { fetchMealHistory, getUserGoals, getMealImageUrl, deleteMeal, reanalyzeMeal } from './services/api'
 import { useAuth } from './stores/auth'
 
 const { isAuthenticated, logout, loadAuth } = useAuth()
@@ -26,12 +26,37 @@ const loadMealHistory = async () => {
   try {
     const response = await fetchMealHistory()
     meals.value = response.data || []
+    resolveMealImages() // fire-and-forget: fill in presigned photo URLs as they resolve
   } catch (error) {
     console.error('Failed to load meal history:', error)
     if (error.response?.status === 401) { handleLogout(); return }
     historyError.value = error.response?.data?.error || 'Failed to load meal history'
   } finally {
     isLoadingHistory.value = false
+  }
+}
+
+// Meals come back with image_s3_key; resolve each to a presigned GET URL for display.
+const resolveMealImages = async () => {
+  await Promise.all(
+    meals.value
+      .filter((m) => m.image_s3_key && !m.image_url)
+      .map(async (m) => {
+        try {
+          m.image_url = await getMealImageUrl(m.id)
+        } catch (e) {
+          console.error('Failed to load meal image:', e)
+        }
+      })
+  )
+}
+
+const loadTargets = async () => {
+  try {
+    const { data } = await getUserGoals()
+    targets.value = data?.targets || null
+  } catch (e) {
+    console.error('Failed to load goal targets:', e)
   }
 }
 
@@ -65,19 +90,17 @@ const handleMealRetry = async (id) => {
     handleMealFailed({ id, error: e.message })
   }
 }
-const handleLoginSuccess = () => loadMealHistory()
-const handleLogout = () => { logout(); meals.value = []; historyError.value = '' }
+const handleLoginSuccess = async () => {
+  await loadMealHistory()
+  await loadTargets()
+}
+const handleLogout = () => { logout(); meals.value = []; targets.value = null; historyError.value = '' }
 
 onMounted(async () => {
   loadAuth()
   if (isAuthenticated.value) {
     await loadMealHistory()
-    try {
-      const { data } = await getUserGoals()
-      targets.value = data?.targets || null
-    } catch (e) {
-      console.error('Failed to preload goal targets:', e)
-    }
+    await loadTargets()
   }
 })
 </script>
@@ -126,6 +149,4 @@ onMounted(async () => {
 .auth-screen { min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: var(--sp-4); }
 .app-shell { max-width: var(--maxw); margin: 0 auto; min-height: 100dvh; }
 .content { padding: var(--sp-4) var(--sp-4) calc(var(--tabbar-h) + var(--sp-6)); }
-.view-title { font-size: var(--fs-2xl); font-weight: 800; margin-bottom: var(--sp-4); }
-.placeholder { color: var(--text-muted); }
 </style>
