@@ -7,7 +7,7 @@ import TodayView from './views/TodayView.vue'
 import HistoryView from './views/HistoryView.vue'
 import GoalsView from './views/GoalsView.vue'
 import InsightsView from './views/InsightsView.vue'
-import { fetchMealHistory, getUserGoals } from './services/api'
+import { fetchMealHistory, getUserGoals, deleteMeal, reanalyzeMeal } from './services/api'
 import { useAuth } from './stores/auth'
 
 const { isAuthenticated, logout, loadAuth } = useAuth()
@@ -45,7 +45,26 @@ const handleMealFailed = ({ id, error }) => {
   const i = meals.value.findIndex((m) => m.id === id)
   if (i !== -1) meals.value[i] = { ...meals.value[i], status: 'failed', error_message: error }
 }
-const handleMealDeleted = (id) => { meals.value = meals.value.filter((m) => m.id !== id) }
+const handleMealDeleted = async (id) => {
+  const prev = meals.value
+  meals.value = meals.value.filter((m) => m.id !== id)
+  try {
+    await deleteMeal(id)
+  } catch (e) {
+    console.error('Failed to delete meal:', e)
+    meals.value = prev // roll back the optimistic removal
+  }
+}
+const handleMealRetry = async (id) => {
+  const i = meals.value.findIndex((m) => m.id === id)
+  if (i !== -1) meals.value[i] = { ...meals.value[i], status: 'analyzing', error_message: null }
+  try {
+    const result = await reanalyzeMeal(id)
+    handleMealAnalyzed({ id, ...result.data })
+  } catch (e) {
+    handleMealFailed({ id, error: e.message })
+  }
+}
 const handleLoginSuccess = () => loadMealHistory()
 const handleLogout = () => { logout(); meals.value = []; historyError.value = '' }
 
@@ -76,13 +95,13 @@ onMounted(async () => {
         :targets="targets"
         @log="showLog = true"
         @delete="handleMealDeleted"
-        @retry="() => {}"
+        @retry="handleMealRetry"
       />
       <HistoryView
         v-else-if="activeTab === 'history'"
         :meals="meals"
         @delete="handleMealDeleted"
-        @retry="() => {}"
+        @retry="handleMealRetry"
       />
       <InsightsView v-else-if="activeTab === 'insights'" />
       <GoalsView
