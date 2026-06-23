@@ -1,8 +1,12 @@
 <template>
   <div class="auth-container">
     <div class="auth-card">
-      <h2 class="auth-title">{{ isLogin ? '🔐 Sign In' : '📝 Create Account' }}</h2>
-      
+      <div class="brand">
+        <span class="brand-mark">🥗 Nutrits</span>
+        <span class="brand-tagline">Nutrition tracking, simplified.</span>
+      </div>
+      <h2 class="auth-title">{{ isLogin ? 'Sign in' : 'Create account' }}</h2>
+
       <form @submit.prevent="handleSubmit" class="auth-form">
         <div v-if="!isLogin" class="form-row">
           <div class="form-group">
@@ -184,113 +188,125 @@ export default {
 
 <style scoped>
 .auth-container {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1rem;
+  padding: var(--sp-4);
 }
 
 .auth-card {
-  background: rgba(255, 255, 255, 0.95);
-  border-radius: 20px;
-  padding: 2.5rem;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: var(--surface);
+  border-radius: var(--r-lg);
+  padding: var(--sp-8) var(--sp-6);
+  box-shadow: var(--shadow-md);
   width: 100%;
-  max-width: 480px;
+  max-width: var(--maxw);
+}
+
+.brand {
+  text-align: center;
+  margin-bottom: var(--sp-6);
+}
+
+.brand-mark {
+  display: block;
+  font-size: var(--fs-2xl);
+  font-weight: 800;
+  color: var(--text);
+}
+
+.brand-tagline {
+  display: block;
+  margin-top: var(--sp-1);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
 }
 
 .auth-title {
-  font-size: 2rem;
-  font-weight: bold;
-  color: #333;
-  margin-bottom: 2rem;
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: var(--sp-6);
   text-align: center;
 }
 
 .auth-form {
-  margin-bottom: 1.5rem;
+  margin-bottom: var(--sp-4);
 }
 
 .form-row {
   display: flex;
-  gap: 1rem;
-  margin-bottom: 1.5rem;
+  gap: var(--sp-3);
 }
 
 .form-group {
-  margin-bottom: 1.5rem;
+  margin-bottom: var(--sp-4);
   flex: 1;
 }
 
 .form-label {
   display: block;
   font-weight: 600;
-  color: #333;
-  margin-bottom: 0.5rem;
-  font-size: 1rem;
+  color: var(--text-muted);
+  margin-bottom: var(--sp-2);
+  font-size: var(--fs-sm);
 }
 
 .form-input {
   width: 100%;
-  padding: 1rem;
-  border: 2px solid #e1e5e9;
-  border-radius: 12px;
-  font-size: 1rem;
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  font-size: var(--fs-md);
   font-family: inherit;
-  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+  background: var(--bg);
+  color: var(--text);
+  transition: border-color 0.2s ease;
 }
 
 .form-input:focus {
   outline: none;
-  border-color: #667eea;
-  box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+  border-color: var(--accent);
 }
 
 .form-input:disabled {
-  background-color: #f8f9fa;
+  opacity: 0.6;
   cursor: not-allowed;
 }
 
 .auth-button {
   width: 100%;
-  padding: 1rem 2rem;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  color: white;
+  padding: var(--sp-3) var(--sp-6);
+  background: var(--accent);
+  color: #fff;
   border: none;
-  border-radius: 12px;
-  font-size: 1.1rem;
-  font-weight: 600;
+  border-radius: var(--r-md);
+  font-size: var(--fs-md);
+  font-weight: 700;
   cursor: pointer;
-  transition: all 0.3s ease;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.12s ease, opacity 0.12s ease;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
+  gap: var(--sp-2);
 }
 
-.auth-button:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: 0 10px 25px rgba(102, 126, 234, 0.3);
+.auth-button:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 .auth-button:disabled {
-  opacity: 0.6;
+  opacity: 0.5;
   cursor: not-allowed;
-  transform: none;
-}
-
-.auth-button.loading {
-  opacity: 0.8;
 }
 
 .loading-spinner {
-  width: 20px;
-  height: 20px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top: 2px solid white;
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  border-top: 2px solid #fff;
   border-radius: 50%;
   animation: spin 1s linear infinite;
 }
@@ -302,27 +318,23 @@ export default {
 
 .auth-switch {
   text-align: center;
-  margin-top: 1.5rem;
+  margin-top: var(--sp-4);
 }
 
 .auth-switch p {
-  color: #666;
+  color: var(--text-muted);
   margin: 0;
+  font-size: var(--fs-sm);
 }
 
 .switch-button {
   background: none;
   border: none;
-  color: #667eea;
-  font-weight: 600;
+  color: var(--accent);
+  font-weight: 700;
   cursor: pointer;
-  text-decoration: underline;
   padding: 0;
-  margin-left: 0.5rem;
-}
-
-.switch-button:hover:not(:disabled) {
-  color: #764ba2;
+  margin-left: var(--sp-1);
 }
 
 .switch-button:disabled {
@@ -331,27 +343,19 @@ export default {
 }
 
 .error-message {
-  margin-top: 1rem;
-  padding: 1rem;
-  background: #fee;
-  border: 1px solid #fcc;
-  border-radius: 8px;
-  color: #c33;
+  margin-top: var(--sp-4);
+  padding: var(--sp-3);
+  background: var(--error-bg);
+  border-radius: var(--r-sm);
+  color: var(--error);
   text-align: center;
+  font-size: var(--fs-sm);
 }
 
 @media (max-width: 768px) {
-  .auth-card {
-    margin: 0 1rem;
-    padding: 1.5rem;
-  }
-  
-  .auth-title {
-    font-size: 1.5rem;
-  }
-  
   .form-row {
     flex-direction: column;
+    gap: 0;
   }
 }
 </style>
