@@ -1,6 +1,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import LoginForm from './components/LoginForm.vue'
+import LogSheet from './components/LogSheet.vue'
 import TabBar from './components/TabBar.vue'
 import TodayView from './views/TodayView.vue'
 import { fetchMealHistory } from './services/api'
@@ -30,13 +31,15 @@ const loadMealHistory = async () => {
   }
 }
 
-// eslint-disable-next-line no-unused-vars
 const handleMealSubmitted = (pendingMeal) => { meals.value.unshift(pendingMeal) }
-// eslint-disable-next-line no-unused-vars
 const handleMealAnalyzed = (completed) => {
   const i = meals.value.findIndex((m) => m.id === completed.id)
   if (i !== -1) meals.value[i] = { ...meals.value[i], ...completed, status: 'completed' }
   else meals.value.unshift(completed)
+}
+const handleMealFailed = ({ id, error }) => {
+  const i = meals.value.findIndex((m) => m.id === id)
+  if (i !== -1) meals.value[i] = { ...meals.value[i], status: 'failed', error_message: error }
 }
 const handleMealDeleted = (id) => { meals.value = meals.value.filter((m) => m.id !== id) }
 const handleLoginSuccess = () => loadMealHistory()
@@ -79,11 +82,13 @@ onMounted(() => {
 
     <TabBar :active="activeTab" @navigate="activeTab = $event" @log="showLog = true" />
 
-    <div v-if="showLog" class="sheet-backdrop" @click.self="showLog = false">
-      <div class="sheet"><p class="placeholder">Log sheet — added in Task 8.</p>
-        <button @click="showLog = false">Close</button>
-      </div>
-    </div>
+    <LogSheet
+      v-if="showLog"
+      @close="showLog = false"
+      @submitted="handleMealSubmitted"
+      @analyzed="handleMealAnalyzed"
+      @failed="handleMealFailed"
+    />
   </div>
 </template>
 
@@ -93,6 +98,4 @@ onMounted(() => {
 .content { padding: var(--sp-4) var(--sp-4) calc(var(--tabbar-h) + var(--sp-6)); }
 .view-title { font-size: var(--fs-2xl); font-weight: 800; margin-bottom: var(--sp-4); }
 .placeholder { color: var(--text-muted); }
-.sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.35); display: flex; align-items: flex-end; z-index: 50; }
-.sheet { background: var(--surface); width: 100%; max-width: var(--maxw); margin: 0 auto; border-radius: var(--r-lg) var(--r-lg) 0 0; padding: var(--sp-6); }
 </style>
