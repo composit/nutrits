@@ -4,6 +4,7 @@ import LoginForm from './components/LoginForm.vue'
 import LogSheet from './components/LogSheet.vue'
 import TabBar from './components/TabBar.vue'
 import TodayView from './views/TodayView.vue'
+import HistoryView from './views/HistoryView.vue'
 import { fetchMealHistory } from './services/api'
 import { useAuth } from './stores/auth'
 
@@ -66,10 +67,12 @@ onMounted(() => {
         @delete="handleMealDeleted"
         @retry="() => {}"
       />
-      <section v-else-if="activeTab === 'history'" class="view">
-        <h1 class="view-title">History</h1>
-        <p class="placeholder">History view — added in Task 10.</p>
-      </section>
+      <HistoryView
+        v-else-if="activeTab === 'history'"
+        :meals="meals"
+        @delete="handleMealDeleted"
+        @retry="() => {}"
+      />
       <section v-else-if="activeTab === 'insights'" class="view">
         <h1 class="view-title">Insights</h1>
         <p class="placeholder">Insights view — added in Task 16.</p>
