@@ -303,12 +303,14 @@ export const getUserGoals = () => {
 }
 
 /**
- * Update user's nutrition goals
- * @param {string} goals - The new goals text
- * @returns {Promise} - Updated goals data
+ * Update user's nutrition goals and optional numeric targets.
+ * @param {string} goals
+ * @param {object|null} targets - { calories, protein_g, carbs_g, fat_g } or null
  */
-export const updateUserGoals = (goals) => {
-  return api.put('/user/goals', { goals })
+export const updateUserGoals = (goals, targets = null) => {
+  const body = { goals }
+  if (targets) body.targets = targets
+  return api.put('/user/goals', body)
 }
 
 /**
