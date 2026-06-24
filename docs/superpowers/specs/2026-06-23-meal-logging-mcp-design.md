@@ -121,8 +121,8 @@ func (s *MealsStore) InsertCompleted(
 ```
 
 Single `INSERT` with positional args, `status='completed'`, all 15 nutrient columns set
-from `n`, `analysis=''`, `raw_usda_data='[]'::jsonb`, `error_message=NULL`. Returns the new
-meal id. No status state machine, no second update.
+from `n`, `analysis='Logged via MCP'`, `raw_usda_data='[]'::jsonb`, `error_message=NULL`.
+Returns the new meal id. No status state machine, no second update.
 
 ### 5. `internal/mcp` — the MCP server
 
@@ -155,8 +155,8 @@ meal id. No status state machine, no second update.
 4. Handler validates fields (presence, non-negativity, length, `eaten_at` parse).
 5. `InsertCompleted` writes one `completed` row.
 6. Handler returns text + structured `{meal_id, status}`.
-7. The meal appears in `GET /meals` immediately, indistinguishable from analyzed meals
-   except `analysis` is empty.
+7. The meal appears in `GET /meals` immediately; its `analysis` reads `"Logged via MCP"`,
+   distinguishing it from Bedrock-analyzed meals.
 
 ## Error handling
 
@@ -173,7 +173,7 @@ meal id. No status state machine, no second update.
   - `TokenStore`: create → resolve round-trips to the right `user_id`; revoked tokens fail
     to resolve; list never leaks secrets.
   - `MealsStore.InsertCompleted`: row has `status='completed'`, correct nutrient columns,
-    empty `analysis`.
+    `analysis='Logged via MCP'`.
   - `log_meal` validation: table-driven — missing nutrient, negative value, empty/over-long
     description, missing vs zero (pointer) handling, default `eaten_at`.
   - `mcpTokenAuth`: 401 on missing/invalid/revoked; success injects `user_id`.
