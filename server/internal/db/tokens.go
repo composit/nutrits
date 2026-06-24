@@ -94,7 +94,7 @@ func (s *TokenStore) ListTokens(ctx context.Context, userID int) ([]TokenInfo, e
 	}
 	defer rows.Close()
 
-	var out []TokenInfo
+	out := []TokenInfo{}
 	for rows.Next() {
 		var t TokenInfo
 		if err := rows.Scan(&t.ID, &t.Name, &t.CreatedAt, &t.LastUsedAt, &t.RevokedAt); err != nil {

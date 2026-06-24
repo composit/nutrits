@@ -4,6 +4,7 @@ package db_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/mr_mattr/nutrits/server/internal/db"
@@ -50,8 +51,8 @@ func TestTokenStore_CreateResolveRevoke(t *testing.T) {
 		t.Fatal("expected revoke to affect a row")
 	}
 
-	if _, err := store.ResolveToken(ctx, plaintext); err == nil {
-		t.Fatal("expected revoked token to fail resolution")
+	if _, err := store.ResolveToken(ctx, plaintext); !errors.Is(err, db.ErrInvalidToken) {
+		t.Fatalf("expected ErrInvalidToken after revoke, got %v", err)
 	}
 }
 
@@ -59,7 +60,7 @@ func TestTokenStore_ResolveInvalid(t *testing.T) {
 	ctx := context.Background()
 	sqlDB := newTestDB(t)
 	store := db.NewTokenStore(sqlDB)
-	if _, err := store.ResolveToken(ctx, "nutrits_pat_does_not_exist"); err == nil {
-		t.Fatal("expected error for unknown token")
+	if _, err := store.ResolveToken(ctx, "nutrits_pat_does_not_exist"); !errors.Is(err, db.ErrInvalidToken) {
+		t.Fatalf("expected ErrInvalidToken, got %v", err)
 	}
 }
