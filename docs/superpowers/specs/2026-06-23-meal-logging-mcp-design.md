@@ -127,13 +127,16 @@ Returns the new meal id. No status state machine, no second update.
 ### 5. `internal/mcp` — the MCP server
 
 - Builds an `mcp.Server` from the official Go SDK and registers one tool, `log_meal`.
-- **Input struct uses `*float64` pointers** for all 15 nutrient fields so the handler can
-  distinguish an omitted field (`nil` → reject) from a real `0` (accept). `description`
-  is a `string`; `eaten_at` is an optional `*string` (RFC3339).
+- **Input struct uses plain `float64`** for all 15 nutrient fields. The SDK infers the JSON
+  schema from the struct and validates input *before* the handler runs: a plain field
+  (no `,omitempty`) is inferred as **required**, so a missing nutrient is auto-rejected by
+  schema validation — no pointers needed to detect absence. `description` is a `string`;
+  `eaten_at` is an optional `*string` with `,omitempty` (so it is inferred as optional).
 - Tool handler:
   1. Reads `user_id` from context (injected by the auth middleware).
-  2. Validates: `description` non-empty and ≤ 2000; every nutrient pointer non-nil and
-     `>= 0`; `eaten_at` parses as RFC3339 (default `time.Now()` if absent).
+  2. Validates: `description` non-empty and ≤ 2000; every nutrient `>= 0` (presence is
+     already guaranteed by schema validation); `eaten_at` parses as RFC3339 (default
+     `time.Now()` if absent).
   3. Calls `MealsStore.InsertCompleted`.
   4. Returns a tool result: human text (`"Logged: <desc> — <calories> kcal"`) plus
      structured content `{ "meal_id": N, "status": "completed" }`.
