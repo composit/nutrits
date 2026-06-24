@@ -72,6 +72,35 @@ func (s *MealsStore) InsertPendingWithImage(ctx context.Context, userID int, cor
 	return mealID, nil
 }
 
+// InsertCompleted inserts a fully-formed meal in a single statement, bypassing the
+// pending/analyzing state machine. Used by the MCP log_meal tool: the nutrients are supplied
+// by the caller and the description is stored verbatim — it is never sent to Bedrock.
+func (s *MealsStore) InsertCompleted(ctx context.Context, userID int, correlationID, description string, eatenAt time.Time, n models.NutritionalData) (int, error) {
+	var mealID int
+	err := s.db.QueryRowContext(ctx, `
+		INSERT INTO meals (
+			user_id, correlation_id, description, status, eaten_at,
+			analysis, calories, protein_g, carbohydrates_g, fat_g, fiber_g, sugar_g,
+			saturated_fat_g, sodium_mg, cholesterol_mg, vitamin_a_mcg, vitamin_c_mg,
+			vitamin_d_mcg, calcium_mg, iron_mg, potassium_mg, raw_usda_data
+		) VALUES (
+			$1, $2, $3, $4, $5,
+			$6, $7, $8, $9, $10, $11, $12,
+			$13, $14, $15, $16, $17,
+			$18, $19, $20, $21, '[]'::jsonb
+		)
+		RETURNING id`,
+		userID, correlationID, description, MealStatusCompleted, eatenAt,
+		"Logged via MCP", n.Calories, n.Protein, n.Carbohydrates, n.Fat, n.Fiber, n.Sugar,
+		n.SaturatedFat, n.Sodium, n.Cholesterol, n.VitaminA, n.VitaminC,
+		n.VitaminD, n.Calcium, n.Iron, n.Potassium,
+	).Scan(&mealID)
+	if err != nil {
+		return 0, fmt.Errorf("failed to insert completed meal: %w", err)
+	}
+	return mealID, nil
+}
+
 // UpdateStatus updates only the status of a meal (e.g., pending -> analyzing).
 func (s *MealsStore) UpdateStatus(mealID int, status string) error {
 	result, err := s.db.Exec(`

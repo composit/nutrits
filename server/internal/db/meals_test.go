@@ -12,6 +12,7 @@ import (
 
 	_ "github.com/lib/pq"
 	"github.com/mr_mattr/nutrits/server/internal/db"
+	"github.com/mr_mattr/nutrits/server/models"
 )
 
 func newTestDB(t *testing.T) *sql.DB {
@@ -70,6 +71,40 @@ func TestMealsStore_ImageS3KeyRoundTrip(t *testing.T) {
 	}
 	if meal.ImageS3Key.String != "meal-images/1/abc.jpg" {
 		t.Errorf("image_s3_key = %q, want %q", meal.ImageS3Key.String, "meal-images/1/abc.jpg")
+	}
+}
+
+func TestMealsStore_InsertCompleted(t *testing.T) {
+	ctx := context.Background()
+	sqlDB := newTestDB(t)
+	store := db.NewMealsStore(sqlDB)
+	userID := createTestUser(t, sqlDB)
+
+	n := models.NutritionalData{
+		Calories: 250, Protein: 12, Carbohydrates: 30, Fat: 8,
+		Fiber: 4, Sugar: 2, SaturatedFat: 1, Sodium: 0, Cholesterol: 0,
+		VitaminA: 0, VitaminC: 0, VitaminD: 0, Calcium: 100, Iron: 1, Potassium: 200,
+	}
+	mealID, err := store.InsertCompleted(ctx, userID, "mcp-test", "grilled chicken", time.Now(), n)
+	if err != nil {
+		t.Fatalf("InsertCompleted: %v", err)
+	}
+
+	meal, err := store.GetByID(mealID, userID)
+	if err != nil {
+		t.Fatalf("GetByID: %v", err)
+	}
+	if meal == nil {
+		t.Fatal("expected meal to exist")
+	}
+	if meal.Status != db.MealStatusCompleted {
+		t.Fatalf("want status completed, got %s", meal.Status)
+	}
+	if meal.Analysis.String != "Logged via MCP" {
+		t.Fatalf("want analysis marker, got %q", meal.Analysis.String)
+	}
+	if meal.Nutrition.Calories != 250 || meal.Nutrition.Calcium != 100 {
+		t.Fatalf("nutrients not persisted: %+v", meal.Nutrition)
 	}
 }
 
