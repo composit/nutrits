@@ -30,6 +30,10 @@ const (
 	MealStatusFailed    = "failed"
 )
 
+// MealAnalysisMarkerMCP is the analysis-field value for meals logged directly via MCP,
+// indicating no AI analysis was performed.
+const MealAnalysisMarkerMCP = "Logged via MCP"
+
 // InsertPending creates a new meal record with status='pending' for immediate persistence.
 // The meal will be updated with analysis results once AI processing completes.
 func (s *MealsStore) InsertPending(userID int, correlationID, description string, eatenAt time.Time) (int, error) {
@@ -91,7 +95,7 @@ func (s *MealsStore) InsertCompleted(ctx context.Context, userID int, correlatio
 		)
 		RETURNING id`,
 		userID, correlationID, description, MealStatusCompleted, eatenAt,
-		"Logged via MCP", n.Calories, n.Protein, n.Carbohydrates, n.Fat, n.Fiber, n.Sugar,
+		MealAnalysisMarkerMCP, n.Calories, n.Protein, n.Carbohydrates, n.Fat, n.Fiber, n.Sugar,
 		n.SaturatedFat, n.Sodium, n.Cholesterol, n.VitaminA, n.VitaminC,
 		n.VitaminD, n.Calcium, n.Iron, n.Potassium,
 	).Scan(&mealID)

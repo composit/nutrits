@@ -100,7 +100,7 @@ func TestMealsStore_InsertCompleted(t *testing.T) {
 	if meal.Status != db.MealStatusCompleted {
 		t.Fatalf("want status completed, got %s", meal.Status)
 	}
-	if meal.Analysis.String != "Logged via MCP" {
+	if meal.Analysis.String != db.MealAnalysisMarkerMCP {
 		t.Fatalf("want analysis marker, got %q", meal.Analysis.String)
 	}
 	if meal.Nutrition.Calories != 250 || meal.Nutrition.Calcium != 100 {
