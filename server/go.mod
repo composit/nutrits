@@ -12,7 +12,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/lambda v1.87.1
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.103.1
 	github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.26.2
-	github.com/golang-jwt/jwt/v5 v5.2.2
+	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/google/uuid v1.6.0
 	github.com/lib/pq v1.10.9
 	golang.org/x/crypto v0.39.0
@@ -39,8 +39,9 @@ require (
 	github.com/hloiseaufcms/mcp-gopls v0.0.0-20250409141140-2587313f195c // indirect
 	github.com/jmespath/go-jmespath v0.4.0 // indirect
 	github.com/mark3labs/mcp-go v0.18.0 // indirect
+	github.com/modelcontextprotocol/go-sdk v1.6.1 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
-	golang.org/x/sys v0.40.0 // indirect
+	golang.org/x/sys v0.41.0 // indirect
 )
 
 tool github.com/hloiseaufcms/mcp-gopls/cmd/mcp-gopls
