@@ -24,6 +24,7 @@ import (
 	"github.com/mr_mattr/nutrits/server/internal/db"
 	"github.com/mr_mattr/nutrits/server/internal/handlers"
 	"github.com/mr_mattr/nutrits/server/internal/jobs"
+	"github.com/mr_mattr/nutrits/server/internal/mcp"
 	"github.com/mr_mattr/nutrits/server/internal/storage"
 )
 
@@ -69,6 +70,7 @@ func NewApp(ctx context.Context, logger *slog.Logger) (*App, error) {
 	// Create stores and services
 	mealsStore := db.NewMealsStore(app.database)
 	usersStore := db.NewUsersStore(app.database)
+	tokenStore := db.NewTokenStore(app.database)
 	bedrockAgentClient := bedrockagentruntime.NewFromConfig(cfg)
 	bedrockRuntimeClient := bedrockruntime.NewFromConfig(cfg)
 	dynamoClient := dynamodb.NewFromConfig(cfg)
@@ -97,9 +99,11 @@ func NewApp(ctx context.Context, logger *slog.Logger) (*App, error) {
 	uploadsHandler := handlers.NewUploadsHandler(s3Store)
 	describeHandler := handlers.NewDescribeHandler(s3Store, visionAgent)
 	mealImageHandler := handlers.NewMealImageHandler(mealsStore, s3Store)
+	tokensHandler := handlers.NewTokensHandler(tokenStore)
+	mcpHandler := mcp.NewHTTPHandler(mealsStore, tokenStore, logger)
 
 	// Create router (implements http.Handler)
-	app.router = handlers.NewRouter(logger, mealsHandler, chatHandler, authHandler, jobsHandler, goalsHandler, uploadsHandler, describeHandler, mealImageHandler)
+	app.router = handlers.NewRouter(logger, mealsHandler, chatHandler, authHandler, jobsHandler, goalsHandler, uploadsHandler, describeHandler, mealImageHandler, tokensHandler, mcpHandler)
 
 	logger.Info("Application initialized successfully")
 	return app, nil

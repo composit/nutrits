@@ -26,6 +26,8 @@ func NewRouter(
 	uploadsHandler *UploadsHandler,
 	describeHandler *DescribeHandler,
 	mealImageHandler *MealImageHandler,
+	tokensHandler *TokensHandler,
+	mcpHandler http.Handler,
 ) *Router {
 	mux := http.NewServeMux()
 	r := &Router{mux: mux, logger: logger}
@@ -46,6 +48,15 @@ func NewRouter(
 	mux.Handle("POST /uploads/meal-image", middleware.Auth(http.HandlerFunc(uploadsHandler.RequestUpload)))
 	mux.Handle("POST /describe-meal-image", middleware.Auth(http.HandlerFunc(describeHandler.Describe)))
 	mux.Handle("GET /meals/{id}/image-url", middleware.Auth(http.HandlerFunc(mealImageHandler.GetImageURL)))
+
+	// API token management (JWT-protected; used to mint MCP credentials).
+	mux.Handle("POST /user/api-tokens", middleware.Auth(http.HandlerFunc(tokensHandler.Create)))
+	mux.Handle("GET /user/api-tokens", middleware.Auth(http.HandlerFunc(tokensHandler.List)))
+	mux.Handle("DELETE /user/api-tokens/{id}", middleware.Auth(http.HandlerFunc(tokensHandler.Delete)))
+
+	// MCP server. No method prefix so the SDK handler dispatches POST/GET itself;
+	// authentication is handled inside mcpHandler via a Bearer API token (not JWT).
+	mux.Handle("/mcp", mcpHandler)
 
 	return r
 }
