@@ -16,12 +16,15 @@ func TestTokenStore_CreateResolveRevoke(t *testing.T) {
 	store := db.NewTokenStore(sqlDB)
 	userID := createTestUser(t, sqlDB)
 
-	plaintext, err := store.CreateToken(ctx, userID, "laptop")
+	plaintext, tokenID, err := store.CreateToken(ctx, userID, "laptop")
 	if err != nil {
 		t.Fatalf("CreateToken: %v", err)
 	}
 	if plaintext == "" {
 		t.Fatal("expected non-empty token")
+	}
+	if tokenID == 0 {
+		t.Fatal("expected non-zero token id")
 	}
 
 	gotID, err := store.ResolveToken(ctx, plaintext)

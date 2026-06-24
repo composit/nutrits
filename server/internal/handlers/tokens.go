@@ -14,7 +14,7 @@ const maxTokenNameLength = 100
 
 // tokenManager is the subset of db.TokenStore these handlers depend on.
 type tokenManager interface {
-	CreateToken(ctx context.Context, userID int, name string) (string, error)
+	CreateToken(ctx context.Context, userID int, name string) (string, int, error)
 	ListTokens(ctx context.Context, userID int) ([]db.TokenInfo, error)
 	RevokeToken(ctx context.Context, userID, id int) (bool, error)
 }
@@ -51,13 +51,13 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	plaintext, err := h.tokens.CreateToken(ctx, userID, req.Name)
+	plaintext, id, err := h.tokens.CreateToken(ctx, userID, req.Name)
 	if err != nil {
 		logger.Error("Failed to create API token", "error", err)
 		Error(w, http.StatusInternalServerError, "Failed to create token")
 		return
 	}
-	JSON(w, http.StatusCreated, map[string]string{"token": plaintext, "name": req.Name})
+	JSON(w, http.StatusCreated, map[string]any{"token": plaintext, "id": id, "name": req.Name})
 }
 
 // List returns the caller's tokens (metadata only — never the secret).

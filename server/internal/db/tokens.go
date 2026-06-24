@@ -43,11 +43,12 @@ func hashToken(plaintext string) string {
 }
 
 // CreateToken generates a new API token for the user, stores its hash, and returns the
-// plaintext exactly once. The plaintext is not recoverable afterward.
-func (s *TokenStore) CreateToken(ctx context.Context, userID int, name string) (string, error) {
+// plaintext exactly once along with the new token's id. The plaintext is not recoverable
+// afterward.
+func (s *TokenStore) CreateToken(ctx context.Context, userID int, name string) (string, int, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
-		return "", fmt.Errorf("failed to generate token: %w", err)
+		return "", 0, fmt.Errorf("failed to generate token: %w", err)
 	}
 	plaintext := tokenPrefix + base64.RawURLEncoding.EncodeToString(raw)
 
@@ -55,14 +56,16 @@ func (s *TokenStore) CreateToken(ctx context.Context, userID int, name string) (
 	if name != "" {
 		nameVal = name
 	}
-	_, err := s.db.ExecContext(ctx, `
+	var id int
+	err := s.db.QueryRowContext(ctx, `
 		INSERT INTO api_tokens (user_id, token_hash, name)
-		VALUES ($1, $2, $3)`,
-		userID, hashToken(plaintext), nameVal)
+		VALUES ($1, $2, $3)
+		RETURNING id`,
+		userID, hashToken(plaintext), nameVal).Scan(&id)
 	if err != nil {
-		return "", fmt.Errorf("failed to insert api token: %w", err)
+		return "", 0, fmt.Errorf("failed to insert api token: %w", err)
 	}
-	return plaintext, nil
+	return plaintext, id, nil
 }
 
 // ResolveToken returns the user ID for a valid, non-revoked token and bumps last_used_at.

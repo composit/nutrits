@@ -14,6 +14,7 @@ import (
 
 type fakeTokenManager struct {
 	created   string
+	createdID int
 	createErr error
 	list      []db.TokenInfo
 	listErr   error
@@ -23,9 +24,9 @@ type fakeTokenManager struct {
 	gotID     int
 }
 
-func (f *fakeTokenManager) CreateToken(ctx context.Context, userID int, name string) (string, error) {
+func (f *fakeTokenManager) CreateToken(ctx context.Context, userID int, name string) (string, int, error) {
 	f.gotUserID = userID
-	return f.created, f.createErr
+	return f.created, f.createdID, f.createErr
 }
 func (f *fakeTokenManager) ListTokens(ctx context.Context, userID int) ([]db.TokenInfo, error) {
 	f.gotUserID = userID
@@ -38,7 +39,7 @@ func (f *fakeTokenManager) RevokeToken(ctx context.Context, userID, id int) (boo
 }
 
 func TestTokensHandler_Create(t *testing.T) {
-	fake := &fakeTokenManager{created: "nutrits_pat_xyz"}
+	fake := &fakeTokenManager{created: "nutrits_pat_xyz", createdID: 99}
 	h := NewTokensHandler(fake)
 	req := httptest.NewRequest("POST", "/user/api-tokens", strings.NewReader(`{"name":"laptop"}`))
 	req = req.WithContext(middleware.WithUserID(req.Context(), 5))
@@ -49,6 +50,9 @@ func TestTokensHandler_Create(t *testing.T) {
 	}
 	if !strings.Contains(rr.Body.String(), "nutrits_pat_xyz") {
 		t.Fatalf("token not in response body: %s", rr.Body.String())
+	}
+	if !strings.Contains(rr.Body.String(), `"id":99`) {
+		t.Fatalf("token id not in response body: %s", rr.Body.String())
 	}
 	if fake.gotUserID != 5 {
 		t.Fatalf("want userID 5, got %d", fake.gotUserID)
