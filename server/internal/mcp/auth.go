@@ -2,7 +2,7 @@ package mcp
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -34,6 +34,7 @@ func TokenAuth(tokens tokenResolver, logger *slog.Logger) func(http.Handler) htt
 				return
 			}
 			ctx := middleware.WithUserID(r.Context(), userID)
+			ctx = middleware.WithLogger(ctx, middleware.GetLogger(ctx).With("user_id", userID))
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
@@ -42,5 +43,5 @@ func TokenAuth(tokens tokenResolver, logger *slog.Logger) func(http.Handler) htt
 func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	fmt.Fprintf(w, `{"error":%q}`, msg)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }

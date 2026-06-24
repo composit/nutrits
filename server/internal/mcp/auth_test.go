@@ -46,6 +46,19 @@ func TestTokenAuth_InvalidToken(t *testing.T) {
 	}
 }
 
+func TestTokenAuth_EmptyToken(t *testing.T) {
+	h := TokenAuth(&fakeResolver{}, slog.Default())(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("next handler must not be called")
+	}))
+	req := httptest.NewRequest("POST", "/mcp", nil)
+	req.Header.Set("Authorization", "Bearer ")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("want 401, got %d", rr.Code)
+	}
+}
+
 func TestTokenAuth_InjectsUserID(t *testing.T) {
 	resolver := &fakeResolver{userID: 99}
 	var gotID int
