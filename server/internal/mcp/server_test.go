@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,18 +13,20 @@ import (
 )
 
 type fakeMealLogger struct {
-	called         bool
-	gotUserID      int
-	gotDescription string
-	gotEatenAt     time.Time
-	gotNutrition   models.NutritionalData
-	mealID         int
-	err            error
+	called           bool
+	gotUserID        int
+	gotCorrelationID string
+	gotDescription   string
+	gotEatenAt       time.Time
+	gotNutrition     models.NutritionalData
+	mealID           int
+	err              error
 }
 
 func (f *fakeMealLogger) InsertCompleted(ctx context.Context, userID int, correlationID, description string, eatenAt time.Time, n models.NutritionalData) (int, error) {
 	f.called = true
 	f.gotUserID = userID
+	f.gotCorrelationID = correlationID
 	f.gotDescription = description
 	f.gotEatenAt = eatenAt
 	f.gotNutrition = n
@@ -54,6 +57,9 @@ func TestLogMeal_Success(t *testing.T) {
 	}
 	if !fake.called || fake.gotUserID != 7 || fake.gotDescription != "oatmeal" {
 		t.Fatalf("InsertCompleted not called correctly: %+v", fake)
+	}
+	if !strings.HasPrefix(fake.gotCorrelationID, "mcp-") {
+		t.Fatalf("expected mcp- correlation id, got %q", fake.gotCorrelationID)
 	}
 	if res == nil || len(res.Content) == 0 {
 		t.Fatal("expected text content in result")
@@ -143,8 +149,25 @@ func TestLogMeal_ZeroNutrientsAccepted(t *testing.T) {
 func TestLogMeal_DBErrorReturnsError(t *testing.T) {
 	fake := &fakeMealLogger{err: errors.New("db down")}
 	tool := &logMealTool{meals: fake}
-	if _, _, err := tool.handle(ctxWithUser(1), nil, validInput()); err == nil {
+	_, _, err := tool.handle(ctxWithUser(1), nil, validInput())
+	if err == nil {
 		t.Fatal("expected error when InsertCompleted fails")
+	}
+	if strings.Contains(err.Error(), "db down") {
+		t.Fatalf("internal DB error leaked to caller: %v", err)
+	}
+}
+
+func TestLogMeal_TooLongDescriptionRejected(t *testing.T) {
+	in := validInput()
+	in.Description = strings.Repeat("x", maxDescriptionLength+1)
+	fake := &fakeMealLogger{}
+	tool := &logMealTool{meals: fake}
+	if _, _, err := tool.handle(ctxWithUser(1), nil, in); err == nil {
+		t.Fatal("expected validation error for over-long description")
+	}
+	if fake.called {
+		t.Fatal("InsertCompleted must not be called on invalid input")
 	}
 }
 

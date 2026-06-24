@@ -74,9 +74,12 @@ func (t *logMealTool) handle(ctx context.Context, _ *mcp.CallToolRequest, in Log
 		eatenAt = parsed
 	}
 
-	mealID, err := t.meals.InsertCompleted(ctx, userID, newCorrelationID(), in.Description, eatenAt, toNutritionalData(in))
+	correlationID := newCorrelationID()
+	mealID, err := t.meals.InsertCompleted(ctx, userID, correlationID, in.Description, eatenAt, toNutritionalData(in))
 	if err != nil {
-		// Detail is logged by the caller; the tool surfaces a generic message.
+		// The DB error detail is not surfaced to the MCP client; log it server-side for tracing.
+		middleware.GetLogger(ctx).Error("log_meal: failed to save meal",
+			"error", err, "user_id", userID, "correlation_id", correlationID)
 		return nil, LogMealOutput{}, errors.New("failed to save meal")
 	}
 
