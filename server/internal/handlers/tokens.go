@@ -41,10 +41,12 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	var req createTokenRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		logger.Warn("Invalid create-token request body", "error", err)
 		Error(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
 	if len(req.Name) > maxTokenNameLength {
+		logger.Warn("Token name too long", "length", len(req.Name))
 		Error(w, http.StatusBadRequest, "Token name too long")
 		return
 	}
@@ -81,6 +83,7 @@ func (h *TokensHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
+		logger.Warn("Invalid token id in delete request", "raw_id", r.PathValue("id"))
 		Error(w, http.StatusBadRequest, "Invalid token id")
 		return
 	}
