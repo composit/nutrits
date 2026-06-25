@@ -3,6 +3,7 @@ packages:
   - go
   - zip
   - aws-cli
+  - jq
   - nodejs
   - npm
 sources:
