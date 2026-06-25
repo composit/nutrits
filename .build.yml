@@ -4,6 +4,7 @@ packages:
   - zip
   - aws-cli
   - jq
+  - just
   - nodejs
   - npm
 sources:
@@ -66,16 +67,16 @@ tasks:
   - migrate: |
       [ -f ~/.build-server ] || exit 0
       cd nutrits
-      ./scripts/deploy-migrate.sh "$(cat ~/.deploy-env)"
+      just deploy-migrate "$(cat ~/.deploy-env)"
   - deploy-server: |
       [ -f ~/.build-server ] || exit 0
       cd nutrits
-      ./scripts/deploy-server.sh "$(cat ~/.deploy-env)"
+      just deploy-server "$(cat ~/.deploy-env)"
   - deploy-nutrition-mcp: |
       [ -f ~/.build-server ] || exit 0
       cd nutrits
-      ./scripts/deploy-nutrition-mcp.sh "$(cat ~/.deploy-env)"
+      just deploy-nutrition-mcp "$(cat ~/.deploy-env)"
   - deploy-ui: |
       [ -f ~/.build-ui ] || exit 0
       cd nutrits
-      ./scripts/deploy-ui.sh "$(cat ~/.deploy-env)"
+      just deploy-ui "$(cat ~/.deploy-env)"

@@ -24,7 +24,7 @@ GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o ../build/bootstrap .          
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o ../build/usda-mcp/bootstrap ./cmd/usda-mcp            # prod build: USDA MCP lambda
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o ../build/nutrition-mcp/bootstrap ./cmd/nutrition-mcp  # prod build: multi-provider nutrition MCP lambda
 ```
-Lambda runtime is `provided.al2023`, so **the file inside the deployment zip must be named exactly `bootstrap`** and zipped flat (the function `handler` setting is ignored for custom runtimes). Building or zipping it under any other name (e.g. `mcp-bootstrap`) makes every invocation fail with `Runtime.InvalidEntrypoint`. Build each lambda's `bootstrap` into its own `../build/<name>/` subdir so the names don't collide. The `scripts/deploy-*.sh` helpers and the sourcehut pipeline in `.build.yml` are the source of truth for the deploy build.
+Lambda runtime is `provided.al2023`, so **the file inside the deployment zip must be named exactly `bootstrap`** and zipped flat (the function `handler` setting is ignored for custom runtimes). Building or zipping it under any other name (e.g. `mcp-bootstrap`) makes every invocation fail with `Runtime.InvalidEntrypoint`. Build each lambda's `bootstrap` into its own `../build/<name>/` subdir so the names don't collide. The `just deploy-*` recipes (in the root `justfile`) and the sourcehut pipeline in `.build.yml` are the source of truth for the deploy build.
 
 Run a single test: `go test -v -run TestAnalyzeMealEndpoint ./...`
 
