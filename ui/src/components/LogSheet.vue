@@ -1,10 +1,10 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import BaseButton from './base/BaseButton.vue'
-import { submitMealForAnalysis, waitForMealAnalysis } from '../services/api'
+import { submitMealForAnalysis } from '../services/api'
 import { useMealImage } from '../composables/useMealImage'
 
-const emit = defineEmits(['close', 'submitted', 'analyzed', 'failed'])
+const emit = defineEmits(['close', 'submitted'])
 
 const description = ref('')
 const dateTime = ref('')
@@ -33,34 +33,20 @@ const submit = async () => {
   if (!description.value.trim()) return
   isLoading.value = true
   error.value = ''
-  // Tracks whether the meal row exists yet. Once it does, the sheet has closed,
-  // so a later poll failure must be surfaced on the card — not in this (unmounted) sheet.
-  let mealId = null
   try {
     const eatenAt = new Date(dateTime.value).toISOString()
     const payload = { description: description.value, eaten_at: eatenAt }
     if (image.s3Key) payload.image_s3_key = image.s3Key
     const start = await submitMealForAnalysis(payload)
     const { meal_id, job_id } = start.data
-    mealId = meal_id
-
-    const pending = {
+    emit('submitted', {
       id: meal_id, meal_description: description.value, eaten_at: eatenAt,
       status: 'pending', nutrition: null, image_url: image.previewUrl || null,
-    }
-    emit('submitted', pending)
+      job_id,
+    })
     emit('close')
-
-    const result = await waitForMealAnalysis(job_id)
-    emit('analyzed', { id: meal_id, ...result.data })
   } catch (e) {
-    const message = e.message || 'Something went wrong. Please try again.'
-    if (mealId !== null) {
-      // Submit succeeded and the sheet already closed; mark the pending card failed.
-      emit('failed', { id: mealId, error: message })
-    } else {
-      error.value = message
-    }
+    error.value = e.message || 'Something went wrong. Please try again.'
   } finally {
     isLoading.value = false
   }
@@ -83,6 +69,7 @@ const submit = async () => {
         </div>
         <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="onFile" />
       </div>
+      <p v-if="image.error" class="error">⚠️ {{ image.error }}</p>
 
       <label class="label" for="log-description">What did you eat?</label>
       <textarea id="log-description" v-model="description" class="textarea" rows="4" :disabled="isLoading"

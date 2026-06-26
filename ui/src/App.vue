@@ -7,7 +7,7 @@ import TodayView from './views/TodayView.vue'
 import HistoryView from './views/HistoryView.vue'
 import GoalsView from './views/GoalsView.vue'
 import InsightsView from './views/InsightsView.vue'
-import { fetchMealHistory, getUserGoals, getMealImageUrl, deleteMeal, reanalyzeMeal } from './services/api'
+import { fetchMealHistory, getUserGoals, getMealImageUrl, deleteMeal, reanalyzeMeal, waitForMealAnalysis } from './services/api'
 import { useAuth } from './stores/auth'
 
 const { isAuthenticated, logout, loadAuth } = useAuth()
@@ -60,7 +60,17 @@ const loadTargets = async () => {
   }
 }
 
-const handleMealSubmitted = (pendingMeal) => { meals.value.unshift(pendingMeal) }
+const handleMealSubmitted = async (pendingMeal) => {
+  const { job_id, ...meal } = pendingMeal
+  meals.value.unshift(meal)
+  if (!job_id) return
+  try {
+    const result = await waitForMealAnalysis(job_id)
+    handleMealAnalyzed({ id: meal.id, ...result.data })
+  } catch (e) {
+    handleMealFailed({ id: meal.id, error: e.message })
+  }
+}
 const handleMealAnalyzed = (completed) => {
   const i = meals.value.findIndex((m) => m.id === completed.id)
   if (i !== -1) meals.value[i] = { ...meals.value[i], ...completed, status: 'completed' }
@@ -139,8 +149,6 @@ onMounted(async () => {
       v-if="showLog"
       @close="showLog = false"
       @submitted="handleMealSubmitted"
-      @analyzed="handleMealAnalyzed"
-      @failed="handleMealFailed"
     />
   </div>
 </template>
