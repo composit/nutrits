@@ -95,7 +95,7 @@ Setting `BEDROCK_MOCK_URL` flips the app into local mode:
 
 ### Routes (Go 1.22+ method-prefixed mux)
 
-Defined in `internal/handlers/router.go`. Public: `POST /register`, `POST /login`. Auth-protected: `POST /analyze-meal`, `GET|DELETE /meals`, `POST /meals/reanalyze`, `POST /chat-meals`, `GET /jobs/{jobId}`, `GET|PUT /user/goals`. CORS preflight handled at the router level; `setCORSHeaders` reads `CORS_ALLOWED_ORIGIN` (defaults to `*`).
+Defined in `internal/handlers/router.go`. Public: `POST /register`, `POST /login`. JWT-protected (`middleware.Auth`): `POST /analyze-meal`, `GET|DELETE /meals`, `POST /meals/reanalyze`, `POST /chat-meals`, `GET /jobs/{jobId}`, `GET|PUT /user/goals`, `POST /uploads/meal-image`, `POST /describe-meal-image`, `GET /meals/{id}/image-url`, `POST|GET /user/api-tokens`, `DELETE /user/api-tokens/{id}`. Separately, `/mcp` (no method prefix — the SDK handler dispatches POST/GET itself) is authenticated by a **Bearer API token, not JWT** (see `internal/mcp`). CORS preflight handled at the router level; `setCORSHeaders` reads `CORS_ALLOWED_ORIGIN` (defaults to `*`). Each of these paths must have a matching API Gateway resource/method/CORS-OPTIONS entry in the infra repo (`tf/modules/nutrits/main.tf`) or it 403s in deployed environments — the image and api-token routes are wired there via the `cors_endpoints` map.
 
 ## Frontend notes
 
@@ -133,3 +133,23 @@ Secrets are pulled from `pass` (passwordstore.org) at apply time — `TF_VAR_jwt
 
 ### Deploying app code
 CI is sourcehut (`.build.yml` in this repo): `main` branch → prod, `staging` → staging, anything else short-circuits with `complete-build`. Path-based change detection decides whether to rebuild server (both lambdas) and/or UI; artifacts go to the shared `nutrits-artifacts` S3 bucket (provisioned by `tf/shared`), then `aws lambda update-function-code` and `aws s3 sync` for UI, plus CloudFront invalidation. Functions are named `${PROJECT}-${env}-bedrock-processor` and `${PROJECT}-${env}-usda-nutrition-mcp` — these names are constructed in both `internal/handlers/invoker.go` (for self-invocation) and `tf/modules/nutrits/main.tf` (where they're created), so they must stay in lockstep.
+
+## Reading deployed logs (AWS)
+
+Use the **`botpile`** AWS CLI profile for all AWS access (SSO `AdministratorAccess` in account `<AWS_ACCOUNT_ID>`). It has **no default region**, so pass `--region us-east-1` explicitly or every call errors with "You must specify a region". Everything (Lambda, API Gateway, CloudWatch Logs) lives in **`us-east-1`**.
+
+CloudWatch log groups (per env, `prod`/`staging`):
+- `/aws/lambda/nutrits-<env>-bedrock-processor` — the main HTTP handler **and** the async meal-analysis worker (same binary, two invoke shapes). This is where `/analyze-meal`, `/describe-meal-image`, and async `process_meal` log. Each line is structured JSON with a `correlation_id` (matches the frontend's `X-Correlation-ID`).
+- `/aws/lambda/nutrits-<env>-usda-nutrition-mcp` and `/aws/lambda/nutrits-<env>-nutrition-mcp` — the nutrition MCP lambdas.
+- `/aws/lambda/nutrits-<env>-loki-forwarder` — ships the above to Grafana Loki.
+- `/aws/apigateway/nutrits-<env>-api` — API Gateway access/execution logs (useful when a route 403s before reaching the lambda — usually a missing API Gateway resource/CORS-OPTIONS in the infra repo).
+
+Tail/grep example (busybox `date` lacks `-d '2 days ago'`; compute epoch arithmetically):
+```bash
+aws logs filter-log-events --profile botpile --region us-east-1 \
+  --log-group-name /aws/lambda/nutrits-prod-bedrock-processor \
+  --start-time $(( ($(date +%s) - 86400*2) * 1000 )) \
+  --filter-pattern '?"vision call failed" ?"ERROR"' \
+  --query 'events[*].message' --output text
+```
+The handler logs precise failure reasons (e.g. `"vision call failed"` with the underlying Bedrock error, `"Converse call failed"`, `"BEDROCK_VISION_MODEL_ID not set"`) — grep these before guessing. Note: a Bedrock `AccessDeniedException` citing `aws-marketplace:Subscribe`/`ViewSubscriptions` means **model access for that model id hasn't been enabled in the account** (Bedrock console → Model access), not an app bug; the vision model (`BEDROCK_VISION_MODEL_ID`) and the analysis model (`BEDROCK_MODEL_ID`) are subscribed independently.
