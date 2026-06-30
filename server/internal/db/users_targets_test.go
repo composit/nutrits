@@ -10,25 +10,23 @@ import (
 	"github.com/mr_mattr/nutrits/server/models"
 )
 
-func intp(v int) *int { return &v }
-
 func TestUsersStore_GoalTargetsRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	sqlDB := newTestDB(t)
 	userID := createTestUser(t, sqlDB)
 	store := db.NewUsersStore(sqlDB)
 
-	// Unset targets come back as all-nil.
+	// Unset targets come back empty.
 	got, err := store.GetGoalTargets(ctx, userID)
 	if err != nil {
 		t.Fatalf("GetGoalTargets (unset): %v", err)
 	}
-	if got.Calories != nil || got.ProteinG != nil || got.CarbsG != nil || got.FatG != nil {
-		t.Fatalf("expected all-nil targets, got %+v", got)
+	if len(got) != 0 {
+		t.Fatalf("expected empty targets, got %+v", got)
 	}
 
 	// Update and read back.
-	want := &models.GoalTargets{Calories: intp(2000), ProteinG: intp(150), CarbsG: intp(220), FatG: intp(60)}
+	want := models.GoalTargets{"calories": 2000, "protein_g": 150, "carbohydrates_g": 220, "fat_g": 60, "sodium_mg": 2300}
 	if err := store.UpdateGoalTargets(ctx, userID, want); err != nil {
 		t.Fatalf("UpdateGoalTargets: %v", err)
 	}
@@ -36,8 +34,24 @@ func TestUsersStore_GoalTargetsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetGoalTargets: %v", err)
 	}
-	if got.Calories == nil || *got.Calories != 2000 || got.ProteinG == nil || *got.ProteinG != 150 ||
-		got.CarbsG == nil || *got.CarbsG != 220 || got.FatG == nil || *got.FatG != 60 {
-		t.Fatalf("round-trip mismatch: got %+v", got)
+	if len(got) != len(want) {
+		t.Fatalf("round-trip size mismatch: got %+v want %+v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Fatalf("round-trip mismatch for %q: got %d want %d", k, got[k], v)
+		}
+	}
+
+	// Empty map clears all targets.
+	if err := store.UpdateGoalTargets(ctx, userID, models.GoalTargets{}); err != nil {
+		t.Fatalf("UpdateGoalTargets (clear): %v", err)
+	}
+	got, err = store.GetGoalTargets(ctx, userID)
+	if err != nil {
+		t.Fatalf("GetGoalTargets (after clear): %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("expected cleared targets, got %+v", got)
 	}
 }
