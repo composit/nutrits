@@ -3,48 +3,19 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"net/http"
 
 	"github.com/mr_mattr/nutrits/server/internal/db"
 	"github.com/mr_mattr/nutrits/server/internal/middleware"
+	"github.com/mr_mattr/nutrits/server/internal/nutrients"
 	"github.com/mr_mattr/nutrits/server/models"
 )
 
 const maxGoalsLength = 2000
 
-const (
-	maxCalorieTarget = 20000
-	maxMacroTarget   = 2000
-)
-
-// validateTargets rejects negative or implausibly large target values.
-func validateTargets(t *models.GoalTargets) error {
-	if t == nil {
-		return nil
-	}
-	check := func(p *int, max int) error {
-		if p == nil {
-			return nil
-		}
-		if *p < 0 || *p > max {
-			return fmt.Errorf("target out of range")
-		}
-		return nil
-	}
-	if err := check(t.Calories, maxCalorieTarget); err != nil {
-		return err
-	}
-	if err := check(t.ProteinG, maxMacroTarget); err != nil {
-		return err
-	}
-	if err := check(t.CarbsG, maxMacroTarget); err != nil {
-		return err
-	}
-	if err := check(t.FatG, maxMacroTarget); err != nil {
-		return err
-	}
-	return nil
+// validateTargets rejects unknown nutrient keys and out-of-range values.
+func validateTargets(t models.GoalTargets) error {
+	return nutrients.ValidateTargets(t)
 }
 
 // GoalsHandler handles user goals operations.

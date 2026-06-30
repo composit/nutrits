@@ -305,7 +305,7 @@ export const getUserGoals = () => {
 /**
  * Update user's nutrition goals and optional numeric targets.
  * @param {string} goals
- * @param {object|null} targets - { calories, protein_g, carbs_g, fat_g } or null
+ * @param {object|null} targets - Map of nutrient key -> integer target, or null to leave unchanged
  */
 export const updateUserGoals = (goals, targets = null) => {
   const body = { goals }

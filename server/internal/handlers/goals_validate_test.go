@@ -6,20 +6,19 @@ import (
 	"github.com/mr_mattr/nutrits/server/models"
 )
 
-func ip(v int) *int { return &v }
-
 func TestValidateTargets(t *testing.T) {
 	cases := []struct {
 		name    string
-		in      *models.GoalTargets
+		in      models.GoalTargets
 		wantErr bool
 	}{
 		{"nil is allowed", nil, false},
-		{"all nil fields allowed", &models.GoalTargets{}, false},
-		{"reasonable values", &models.GoalTargets{Calories: ip(2000), ProteinG: ip(150), CarbsG: ip(220), FatG: ip(60)}, false},
-		{"negative rejected", &models.GoalTargets{Calories: ip(-1)}, true},
-		{"absurdly large rejected", &models.GoalTargets{Calories: ip(100000)}, true},
-		{"macro over cap rejected", &models.GoalTargets{ProteinG: ip(5000)}, true},
+		{"empty map allowed", models.GoalTargets{}, false},
+		{"reasonable values", models.GoalTargets{"calories": 2000, "protein_g": 150, "carbohydrates_g": 220, "fat_g": 60}, false},
+		{"micros allowed", models.GoalTargets{"sodium_mg": 2300, "vitamin_c_mg": 90}, false},
+		{"unknown key rejected", models.GoalTargets{"made_up": 1}, true},
+		{"negative rejected", models.GoalTargets{"calories": -1}, true},
+		{"over cap rejected", models.GoalTargets{"protein_g": 5000}, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

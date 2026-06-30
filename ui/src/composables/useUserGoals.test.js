@@ -12,11 +12,11 @@ describe('useUserGoals targets', () => {
   beforeEach(() => vi.clearAllMocks())
 
   it('loads goals text and targets', async () => {
-    getUserGoals.mockResolvedValue({ data: { goals: 'lean bulk', targets: { calories: 2000, protein_g: 150, carbs_g: 220, fat_g: 60 } } })
+    getUserGoals.mockResolvedValue({ data: { goals: 'lean bulk', targets: { calories: 2000, protein_g: 150, carbohydrates_g: 220, fat_g: 60, sodium_mg: 2300 } } })
     const { goals, targets, loadGoals } = useUserGoals()
     await loadGoals()
     expect(goals.value).toBe('lean bulk')
-    expect(targets.value).toEqual({ calories: 2000, protein_g: 150, carbs_g: 220, fat_g: 60 })
+    expect(targets.value).toEqual({ calories: 2000, protein_g: 150, carbohydrates_g: 220, fat_g: 60, sodium_mg: 2300 })
   })
 
   it('defaults targets to null when absent', async () => {

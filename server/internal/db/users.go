@@ -4,6 +4,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 
 	"github.com/mr_mattr/nutrits/server/models"
@@ -101,42 +102,44 @@ func (s *UsersStore) UpdateGoals(userID int, goals string) error {
 	return nil
 }
 
-// GetGoalTargets returns the user's optional numeric targets; nil fields when unset.
-func (s *UsersStore) GetGoalTargets(ctx context.Context, userID int) (*models.GoalTargets, error) {
-	var cal, pro, carb, fat sql.NullInt64
+// GetGoalTargets returns the user's nutrient-keyed daily targets. An empty (but
+// non-nil) map means no targets are set.
+func (s *UsersStore) GetGoalTargets(ctx context.Context, userID int) (models.GoalTargets, error) {
+	var raw []byte
 	err := s.db.QueryRowContext(ctx,
-		`SELECT target_calories, target_protein_g, target_carbs_g, target_fat_g
-		 FROM users WHERE id = $1`,
+		`SELECT target_nutrients FROM users WHERE id = $1`,
 		userID,
-	).Scan(&cal, &pro, &carb, &fat)
+	).Scan(&raw)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, sql.ErrNoRows
 		}
 		return nil, fmt.Errorf("failed to get goal targets: %w", err)
 	}
-	return &models.GoalTargets{
-		Calories: nullInt64ToIntPtr(cal),
-		ProteinG: nullInt64ToIntPtr(pro),
-		CarbsG:   nullInt64ToIntPtr(carb),
-		FatG:     nullInt64ToIntPtr(fat),
-	}, nil
+	targets := models.GoalTargets{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &targets); err != nil {
+			return nil, fmt.Errorf("failed to decode goal targets: %w", err)
+		}
+	}
+	return targets, nil
 }
 
-// UpdateGoalTargets writes the user's numeric targets. Nil fields are stored as NULL.
-func (s *UsersStore) UpdateGoalTargets(ctx context.Context, userID int, t *models.GoalTargets) error {
+// UpdateGoalTargets writes the user's nutrient-keyed targets as JSONB. A nil or
+// empty map clears all targets.
+func (s *UsersStore) UpdateGoalTargets(ctx context.Context, userID int, t models.GoalTargets) error {
 	if t == nil {
-		t = &models.GoalTargets{}
+		t = models.GoalTargets{}
+	}
+	encoded, err := json.Marshal(t)
+	if err != nil {
+		return fmt.Errorf("failed to encode goal targets: %w", err)
 	}
 	result, err := s.db.ExecContext(ctx,
 		`UPDATE users
-		 SET target_calories = $1, target_protein_g = $2, target_carbs_g = $3, target_fat_g = $4,
-		     updated_at = CURRENT_TIMESTAMP
-		 WHERE id = $5`,
-		intPtrToNullInt64(t.Calories),
-		intPtrToNullInt64(t.ProteinG),
-		intPtrToNullInt64(t.CarbsG),
-		intPtrToNullInt64(t.FatG),
+		 SET target_nutrients = $1, updated_at = CURRENT_TIMESTAMP
+		 WHERE id = $2`,
+		encoded,
 		userID,
 	)
 	if err != nil {
@@ -150,19 +153,4 @@ func (s *UsersStore) UpdateGoalTargets(ctx context.Context, userID int, t *model
 		return sql.ErrNoRows
 	}
 	return nil
-}
-
-func nullInt64ToIntPtr(n sql.NullInt64) *int {
-	if !n.Valid {
-		return nil
-	}
-	v := int(n.Int64)
-	return &v
-}
-
-func intPtrToNullInt64(p *int) sql.NullInt64 {
-	if p == nil {
-		return sql.NullInt64{}
-	}
-	return sql.NullInt64{Int64: int64(*p), Valid: true}
 }
