@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { mealsForLocalDay, sumNutrition, progressPct, NUTRITION_ZERO } from './nutrition.js'
+import { NUTRIENTS } from './nutrients.js'
 
 const meal = (eaten_at, status, nutrition) => ({ eaten_at, status, nutrition })
+const zero = () => Object.fromEntries(NUTRIENTS.map((n) => [n.key, 0]))
 
 describe('mealsForLocalDay', () => {
   it('keeps only completed meals on the same local calendar day', () => {
@@ -15,13 +17,14 @@ describe('mealsForLocalDay', () => {
 })
 
 describe('sumNutrition', () => {
-  it('sums all macro fields and ignores meals without nutrition', () => {
+  it('sums all registry fields and ignores meals without nutrition', () => {
     const meals = [
       meal('x', 'completed', { calories: 300, protein_g: 20, carbohydrates_g: 30, fat_g: 10, fiber_g: 5, sodium_mg: 200 }),
       meal('y', 'completed', { calories: 200, protein_g: 10, carbohydrates_g: 25, fat_g: 8, fiber_g: 3, sodium_mg: 150 }),
       meal('z', 'pending', null),
     ]
     expect(sumNutrition(meals)).toEqual({
+      ...zero(),
       calories: 500, protein_g: 30, carbohydrates_g: 55, fat_g: 18, fiber_g: 8, sodium_mg: 350,
     })
   })

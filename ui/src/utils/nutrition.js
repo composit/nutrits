@@ -1,10 +1,12 @@
 // Pure helpers for client-side daily nutrition aggregation and goal progress.
 
-export const NUTRITION_ZERO = Object.freeze({
-  calories: 0, protein_g: 0, carbohydrates_g: 0, fat_g: 0, fiber_g: 0, sodium_mg: 0,
-})
+import { NUTRIENTS } from './nutrients.js'
 
-const FIELDS = Object.keys(NUTRITION_ZERO)
+const FIELDS = NUTRIENTS.map((n) => n.key)
+
+export const NUTRITION_ZERO = Object.freeze(
+  Object.fromEntries(FIELDS.map((f) => [f, 0])),
+)
 
 const sameLocalDay = (a, b) =>
   a.getFullYear() === b.getFullYear() &&
