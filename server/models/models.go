@@ -115,23 +115,19 @@ type ChatMealRequest struct {
 	Timezone string `json:"timezone,omitempty"` // IANA timezone (e.g., "America/Denver")
 }
 
-// GoalTargets holds optional numeric daily nutrition targets.
-// Pointers are nil when a target is unset.
-type GoalTargets struct {
-	Calories *int `json:"calories"`
-	ProteinG *int `json:"protein_g"`
-	CarbsG   *int `json:"carbs_g"`
-	FatG     *int `json:"fat_g"`
-}
+// GoalTargets maps a nutrient key (matching NutritionalData JSON field names,
+// see internal/nutrients) to an integer daily target. Absent keys are untracked.
+type GoalTargets map[string]int
 
-// GoalsRequest represents a request to update user goals.
+// GoalsRequest represents a request to update user goals. A nil Targets means
+// "leave targets unchanged"; an empty (non-nil) map clears all targets.
 type GoalsRequest struct {
-	Goals   string       `json:"goals"`
-	Targets *GoalTargets `json:"targets,omitempty"`
+	Goals   string      `json:"goals"`
+	Targets GoalTargets `json:"targets,omitempty"`
 }
 
 // GoalsResponse represents the response for goals endpoints.
 type GoalsResponse struct {
-	Goals   string       `json:"goals"`
-	Targets *GoalTargets `json:"targets,omitempty"`
+	Goals   string      `json:"goals"`
+	Targets GoalTargets `json:"targets,omitempty"`
 }
