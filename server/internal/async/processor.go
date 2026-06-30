@@ -101,6 +101,8 @@ Please consider these goals when analyzing the meal and providing your analysis.
 
 Please provide a detailed nutritional analysis. You should use the USDA nutrition database (via MCP if available) to get accurate nutritional information for the ingredients.
 
+If the meal text contains a line of the form "barcode: <digits>", call the lookupByBarcode tool with those digits first to identify the packaged food, and base your analysis on the result.
+
 Return your response in the following JSON format:
 {
   "analysis": "A brief analysis of the meal and its nutritional value",

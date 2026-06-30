@@ -13,7 +13,10 @@ import (
 )
 
 const visionSystemPrompt = `You are a vision assistant that describes meals from photos for nutritional lookup.
-List each visible food on its own line, in the format:
+If the image is primarily a barcode (e.g. a UPC/EAN product barcode), do not describe any food. Instead output exactly one line in the format:
+- barcode: <digits>
+where <digits> is the barcode number read from the image. If you cannot read the digits, use "unknown" in their place. Output nothing else.
+Otherwise, list each visible food on its own line, in the format:
 - <food name>, <preparation method>, ~<portion estimate with unit>
 Prefer common food names that match the USDA Food Data Central database.
 If the user provides text alongside the image, treat that text as ground truth for portions and ingredients.
