@@ -11,6 +11,7 @@ import (
 	"github.com/mr_mattr/nutrits/server/internal/ai"
 	"github.com/mr_mattr/nutrits/server/internal/db"
 	"github.com/mr_mattr/nutrits/server/internal/jobs"
+	"github.com/mr_mattr/nutrits/server/internal/nutrients"
 	"github.com/mr_mattr/nutrits/server/internal/util"
 	"github.com/mr_mattr/nutrits/server/models"
 )
@@ -78,19 +79,12 @@ Please consider these goals when analyzing the meal and providing your analysis.
 	targets, terr := p.usersStore.GetGoalTargets(ctx, event.UserID)
 	if terr != nil {
 		logger.Warn("Failed to fetch goal targets, continuing without them", "error", terr)
-	} else if targets != nil {
+	} else if len(targets) > 0 {
 		var parts []string
-		if targets.Calories != nil {
-			parts = append(parts, fmt.Sprintf("%d kcal/day", *targets.Calories))
-		}
-		if targets.ProteinG != nil {
-			parts = append(parts, fmt.Sprintf("%dg protein", *targets.ProteinG))
-		}
-		if targets.CarbsG != nil {
-			parts = append(parts, fmt.Sprintf("%dg carbs", *targets.CarbsG))
-		}
-		if targets.FatG != nil {
-			parts = append(parts, fmt.Sprintf("%dg fat", *targets.FatG))
+		for _, n := range nutrients.Registry {
+			if v, ok := targets[n.Key]; ok && v > 0 {
+				parts = append(parts, fmt.Sprintf("%d %s %s", v, n.Unit, n.Label))
+			}
 		}
 		if len(parts) > 0 {
 			goalsContext += fmt.Sprintf("\nDaily targets: %s.\n", strings.Join(parts, ", "))
