@@ -36,7 +36,7 @@ export function useUserGoals() {
   /**
    * Save user goals to the API
    * @param {string} newGoals - The goals text to save
-   * @param {object|null} newTargets - Optional numeric targets { calories, protein_g, carbs_g, fat_g }
+   * @param {object|null} newTargets - Optional map of nutrient key -> integer target, e.g. { calories: 2000, sodium_mg: 2300 }
    */
   const saveGoals = async (newGoals, newTargets = null) => {
     saving.value = true
