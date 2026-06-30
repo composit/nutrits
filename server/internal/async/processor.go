@@ -83,7 +83,7 @@ Please consider these goals when analyzing the meal and providing your analysis.
 		var parts []string
 		for _, n := range nutrients.Registry {
 			if v, ok := targets[n.Key]; ok && v > 0 {
-				parts = append(parts, fmt.Sprintf("%d %s %s", v, n.Unit, n.Label))
+				parts = append(parts, fmt.Sprintf("%s: %d%s", n.Label, v, n.Unit))
 			}
 		}
 		if len(parts) > 0 {

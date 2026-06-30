@@ -35,7 +35,7 @@ const barTargets = computed(() =>
     unit: n.unit,
     target: t.value[n.key],
     value: totals.value[n.key] || 0,
-    color: BAR_COLORS[n.key] || 'var(--macro-protein)',
+    color: BAR_COLORS[n.key] || 'var(--accent)',
   })),
 )
 </script>
