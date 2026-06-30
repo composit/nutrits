@@ -4,12 +4,19 @@ import NutritionRing from '../components/NutritionRing.vue'
 import MacroBar from '../components/MacroBar.vue'
 import MealCard from '../components/MealCard.vue'
 import { mealsForLocalDay, sumNutrition, progressPct } from '../utils/nutrition.js'
+import { NUTRIENTS } from '../utils/nutrients.js'
 
 const props = defineProps({
   meals: { type: Array, default: () => [] },
-  targets: { type: Object, default: null }, // { calories, protein_g, carbs_g, fat_g } or null
+  targets: { type: Object, default: null }, // { <nutrient_key>: number } or null
 })
 defineEmits(['log', 'delete', 'retry'])
+
+const BAR_COLORS = {
+  protein_g: 'var(--macro-protein)',
+  carbohydrates_g: 'var(--macro-carbs)',
+  fat_g: 'var(--macro-fat)',
+}
 
 const todayMeals = computed(() => {
   const today = new Date()
@@ -18,6 +25,19 @@ const todayMeals = computed(() => {
 })
 const totals = computed(() => sumNutrition(mealsForLocalDay(props.meals)))
 const t = computed(() => props.targets || {})
+const caloriesTarget = computed(() => t.value.calories || null)
+
+// Every set target except calories, in canonical registry order, as bars.
+const barTargets = computed(() =>
+  NUTRIENTS.filter((n) => n.key !== 'calories' && (t.value[n.key] || 0) > 0).map((n) => ({
+    key: n.key,
+    label: n.label,
+    unit: n.unit,
+    target: t.value[n.key],
+    value: totals.value[n.key] || 0,
+    color: BAR_COLORS[n.key] || 'var(--macro-protein)',
+  })),
+)
 </script>
 
 <template>
@@ -27,17 +47,21 @@ const t = computed(() => props.targets || {})
     <div class="summary">
       <NutritionRing
         :value="totals.calories"
-        :target="t.calories || null"
-        :pct="progressPct(totals.calories, t.calories)"
+        :target="caloriesTarget"
+        :pct="progressPct(totals.calories, caloriesTarget)"
         unit="cal"
       />
       <div class="macros">
-        <MacroBar label="Protein" :value="totals.protein_g" :target="t.protein_g || null"
-                  :pct="progressPct(totals.protein_g, t.protein_g)" color="var(--macro-protein)" />
-        <MacroBar label="Carbs" :value="totals.carbohydrates_g" :target="t.carbs_g || null"
-                  :pct="progressPct(totals.carbohydrates_g, t.carbs_g)" color="var(--macro-carbs)" />
-        <MacroBar label="Fat" :value="totals.fat_g" :target="t.fat_g || null"
-                  :pct="progressPct(totals.fat_g, t.fat_g)" color="var(--macro-fat)" />
+        <MacroBar
+          v-for="b in barTargets"
+          :key="b.key"
+          :label="b.label"
+          :value="b.value"
+          :target="b.target"
+          :unit="b.unit"
+          :pct="progressPct(b.value, b.target)"
+          :color="b.color"
+        />
       </div>
     </div>
 
