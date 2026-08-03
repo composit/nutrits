@@ -151,3 +151,43 @@ describe('encodeCredential (assertion shape)', () => {
     expect(encoded.response.userHandle).toBeNull()
   })
 })
+
+describe('encodeCredential (attestation shape)', () => {
+  it('includes transports when the attestation response supports getTransports', () => {
+    const bytes = new TextEncoder().encode('data')
+
+    const cred = {
+      id: 'cred-id',
+      rawId: bytes.buffer,
+      type: 'public-key',
+      getClientExtensionResults: () => ({}),
+      response: {
+        attestationObject: bytes.buffer,
+        clientDataJSON: bytes.buffer,
+        getTransports: () => ['internal', 'hybrid'],
+      },
+    }
+
+    const encoded = encodeCredential(cred)
+    expect(typeof encoded.response.attestationObject).toBe('string')
+    expect(encoded.response.transports).toEqual(['internal', 'hybrid'])
+  })
+
+  it('omits transports when getTransports is unavailable', () => {
+    const bytes = new TextEncoder().encode('data')
+
+    const cred = {
+      id: 'cred-id',
+      rawId: bytes.buffer,
+      type: 'public-key',
+      getClientExtensionResults: () => ({}),
+      response: {
+        attestationObject: bytes.buffer,
+        clientDataJSON: bytes.buffer,
+      },
+    }
+
+    const encoded = encodeCredential(cred)
+    expect('transports' in encoded.response).toBe(false)
+  })
+})

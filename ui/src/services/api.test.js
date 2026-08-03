@@ -8,6 +8,7 @@ vi.mock('axios', () => {
     get: vi.fn(),
     post: vi.fn(),
     put: vi.fn(),
+    patch: vi.fn(),
     delete: vi.fn(),
     interceptors: {
       request: { use: vi.fn() },
@@ -278,6 +279,20 @@ describe('API Service', () => {
       await deletePasskey('cred-id-123')
 
       expect(axios.create().delete).toHaveBeenCalledWith('/webauthn/credentials/cred-id-123')
+    })
+  })
+
+  describe('renamePasskey', () => {
+    it('should call PATCH /webauthn/credentials/:id with the new name', async () => {
+      const { renamePasskey } = await import('./api.js')
+      const mockResponse = { data: { message: 'Passkey renamed' } }
+      axios.create().patch.mockResolvedValueOnce(mockResponse)
+
+      await renamePasskey(42, 'Work laptop')
+
+      expect(axios.create().patch).toHaveBeenCalledWith('/webauthn/credentials/42', {
+        name: 'Work laptop'
+      })
     })
   })
 })

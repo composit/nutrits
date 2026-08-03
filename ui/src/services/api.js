@@ -413,11 +413,21 @@ export const listPasskeys = () => {
 
 /**
  * Delete a passkey by ID.
- * @param {string} id - credential ID to delete
+ * @param {number} id - numeric DB row id of the passkey (from listPasskeys)
  * @returns {Promise}
  */
 export const deletePasskey = (id) => {
   return api.delete(`/webauthn/credentials/${id}`)
+}
+
+/**
+ * Rename a passkey.
+ * @param {number} id - numeric DB row id of the passkey (from listPasskeys)
+ * @param {string} name - new human-readable name for the passkey
+ * @returns {Promise}
+ */
+export const renamePasskey = (id, name) => {
+  return api.patch(`/webauthn/credentials/${id}`, { name })
 }
 
 export default api

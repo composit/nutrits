@@ -1,7 +1,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import BaseButton from './base/BaseButton.vue'
-import { listPasskeys, deletePasskey } from '../services/api'
+import { listPasskeys, deletePasskey, renamePasskey } from '../services/api'
 import { enrollPasskey } from '../composables/usePasskeys'
 
 defineEmits(['close'])
@@ -50,6 +50,33 @@ async function remove(id) {
     busy.value = false
   }
 }
+
+const editingId = ref(null)
+const editName = ref('')
+
+function startRename(k) {
+  editingId.value = k.id
+  editName.value = k.name || ''
+}
+
+function cancelRename() {
+  editingId.value = null
+}
+
+async function saveRename() {
+  if (busy.value || editingId.value === null) return
+  busy.value = true
+  error.value = ''
+  try {
+    await renamePasskey(editingId.value, editName.value)
+    editingId.value = null
+    await load()
+  } catch {
+    error.value = 'Could not rename passkey.'
+  } finally {
+    busy.value = false
+  }
+}
 </script>
 
 <template>
@@ -65,13 +92,27 @@ async function remove(id) {
       <ul class="ap-list">
         <li v-for="k in passkeys" :key="k.id" class="ap-item">
           <div class="ap-info">
-            <div class="ap-name">{{ k.name || 'Passkey' }}</div>
+            <div v-if="editingId === k.id" class="ap-edit">
+              <input
+                v-model="editName"
+                class="ap-input"
+                aria-label="Passkey name"
+                @keyup.enter="saveRename"
+                @keyup.esc="cancelRename"
+              >
+              <button class="ap-rename" :disabled="busy" @click="saveRename">Save</button>
+              <button class="ap-rename" :disabled="busy" @click="cancelRename">Cancel</button>
+            </div>
+            <div v-else class="ap-name">{{ k.name || 'Passkey' }}</div>
             <div class="ap-meta">
               Added {{ formatDate(k.created_at) }}
               <span v-if="k.last_used_at"> · Last used {{ formatDate(k.last_used_at) }}</span>
             </div>
           </div>
-          <button class="ap-remove" :disabled="busy" @click="remove(k.id)">Remove</button>
+          <template v-if="editingId !== k.id">
+            <button class="ap-rename" :disabled="busy" @click="startRename(k)">Rename</button>
+            <button class="ap-remove" :disabled="busy" @click="remove(k.id)">Remove</button>
+          </template>
         </li>
         <li v-if="!passkeys.length" class="ap-empty">No passkeys yet.</li>
       </ul>
@@ -98,5 +139,9 @@ async function remove(id) {
 .ap-empty { padding: var(--sp-4) 0; color: var(--text-muted); font-size: var(--fs-sm); }
 .ap-remove { background: var(--error-bg); color: var(--error); border: none; border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; flex-shrink: 0; }
 .ap-remove:disabled { opacity: 0.5; cursor: not-allowed; }
+.ap-rename { background: none; border: none; color: var(--text-muted); font-size: var(--fs-sm); font-weight: 600; padding: var(--sp-2); white-space: nowrap; flex-shrink: 0; }
+.ap-rename:disabled { opacity: 0.5; cursor: not-allowed; }
+.ap-edit { display: flex; align-items: center; gap: var(--sp-2); }
+.ap-input { flex: 1; min-width: 0; font-size: var(--fs-md); font-weight: 600; padding: var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface); color: inherit; }
 .ap-error { color: var(--error); font-size: var(--fs-sm); margin-top: var(--sp-3); }
 </style>

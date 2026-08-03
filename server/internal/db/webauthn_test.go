@@ -84,6 +84,31 @@ func TestWebAuthnStore_HandleAndCredentialRoundTrip(t *testing.T) {
 		t.Fatalf("sign count/last used not updated: %+v", byUser[0])
 	}
 
+	renamed, err := store.Rename(ctx, userID, id, "Work laptop")
+	if err != nil || !renamed {
+		t.Fatalf("rename: %v renamed=%v", err, renamed)
+	}
+	byUser, err = store.ListByUser(ctx, userID)
+	if err != nil || len(byUser) != 1 || byUser[0].Name != "Work laptop" {
+		t.Fatalf("rename not persisted: %v %+v", err, byUser)
+	}
+
+	// Renaming to the empty string nulls the name.
+	renamed, err = store.Rename(ctx, userID, id, "")
+	if err != nil || !renamed {
+		t.Fatalf("rename to empty: %v renamed=%v", err, renamed)
+	}
+	byUser, err = store.ListByUser(ctx, userID)
+	if err != nil || len(byUser) != 1 || byUser[0].Name != "" {
+		t.Fatalf("empty rename not persisted: %v %+v", err, byUser)
+	}
+
+	// Renaming a nonexistent credential reports no row updated.
+	renamed, err = store.Rename(ctx, userID, id+999999, "nope")
+	if err != nil || renamed {
+		t.Fatalf("rename of missing credential: %v renamed=%v", err, renamed)
+	}
+
 	deleted, err := store.Delete(ctx, userID, id)
 	if err != nil || !deleted {
 		t.Fatalf("delete: %v deleted=%v", err, deleted)

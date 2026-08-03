@@ -185,6 +185,26 @@ func (s *WebAuthnStore) Delete(ctx context.Context, userID, id int) (bool, error
 	return n > 0, nil
 }
 
+// Rename updates the nickname of one of the user's credentials, returning whether
+// a row was updated.
+func (s *WebAuthnStore) Rename(ctx context.Context, userID, id int, name string) (bool, error) {
+	var nameVal any
+	if name != "" {
+		nameVal = name
+	}
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE webauthn_credentials SET name = $1 WHERE id = $2 AND user_id = $3`,
+		nameVal, id, userID)
+	if err != nil {
+		return false, fmt.Errorf("failed to rename credential: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("failed to read rows affected: %w", err)
+	}
+	return n > 0, nil
+}
+
 func scanCredentials(rows *sql.Rows) ([]WebAuthnCredential, error) {
 	var out []WebAuthnCredential
 	for rows.Next() {

@@ -28,6 +28,7 @@ type webAuthnCredentials interface {
 	ListByHandle(ctx context.Context, handle []byte) ([]db.WebAuthnCredential, error)
 	UpdateSignCount(ctx context.Context, credentialID []byte, signCount uint32) error
 	Delete(ctx context.Context, userID, id int) (bool, error)
+	Rename(ctx context.Context, userID, id int, name string) (bool, error)
 }
 
 // userGetter is the UsersStore subset used to load users for responses/registration.
@@ -278,6 +279,46 @@ func (h *WebAuthnHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	JSON(w, http.StatusOK, map[string]string{"message": "Passkey removed"})
+}
+
+// Rename updates the name of one of the caller's enrolled passkeys.
+func (h *WebAuthnHandler) Rename(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	logger := middleware.GetLogger(ctx)
+	userID := middleware.GetUserID(ctx)
+
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		logger.Warn("Invalid passkey id in rename request", "raw_id", r.PathValue("id"))
+		Error(w, http.StatusBadRequest, "Invalid passkey id")
+		return
+	}
+
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		logger.Warn("Invalid passkey rename body", "error", err)
+		Error(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	if len(req.Name) > maxPasskeyNameLength {
+		logger.Warn("Passkey name too long", "length", len(req.Name))
+		Error(w, http.StatusBadRequest, "Passkey name too long")
+		return
+	}
+
+	found, err := h.creds.Rename(ctx, userID, id, req.Name)
+	if err != nil {
+		logger.Error("Failed to rename passkey", "error", err, "user_id", userID, "id", id)
+		Error(w, http.StatusInternalServerError, "Failed to rename passkey")
+		return
+	}
+	if !found {
+		Error(w, http.StatusNotFound, "Passkey not found")
+		return
+	}
+	JSON(w, http.StatusOK, map[string]string{"message": "Passkey renamed"})
 }
 
 // displayName returns the user's first name when set, otherwise their email.

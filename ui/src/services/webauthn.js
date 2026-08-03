@@ -49,6 +49,9 @@ export function encodeCredential(cred) {
   if (r.attestationObject) {
     response.attestationObject = bufferToBase64url(r.attestationObject)
     response.clientDataJSON = bufferToBase64url(r.clientDataJSON)
+    // go-webauthn reads response.transports during registration to store how
+    // the authenticator can be reached (internal, hybrid, usb, ...).
+    if (r.getTransports) response.transports = r.getTransports()
   } else {
     response.authenticatorData = bufferToBase64url(r.authenticatorData)
     response.clientDataJSON = bufferToBase64url(r.clientDataJSON)

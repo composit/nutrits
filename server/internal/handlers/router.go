@@ -61,6 +61,7 @@ func NewRouter(
 	mux.Handle("POST /webauthn/register/begin", middleware.Auth(http.HandlerFunc(webAuthnHandler.RegisterBegin)))
 	mux.Handle("POST /webauthn/register/finish", middleware.Auth(http.HandlerFunc(webAuthnHandler.RegisterFinish)))
 	mux.Handle("GET /webauthn/credentials", middleware.Auth(http.HandlerFunc(webAuthnHandler.List)))
+	mux.Handle("PATCH /webauthn/credentials/{id}", middleware.Auth(http.HandlerFunc(webAuthnHandler.Rename)))
 	mux.Handle("DELETE /webauthn/credentials/{id}", middleware.Auth(http.HandlerFunc(webAuthnHandler.Delete)))
 
 	// MCP server. No method prefix so the SDK handler dispatches POST/GET itself;
