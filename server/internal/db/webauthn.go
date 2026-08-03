@@ -42,6 +42,9 @@ func (s *WebAuthnStore) EnsureUserHandle(ctx context.Context, userID int) ([]byt
 	var handle []byte
 	err := s.db.QueryRowContext(ctx,
 		`SELECT webauthn_user_handle FROM users WHERE id = $1`, userID).Scan(&handle)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, sql.ErrNoRows
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to read user handle: %w", err)
 	}
@@ -52,9 +55,22 @@ func (s *WebAuthnStore) EnsureUserHandle(ctx context.Context, userID int) ([]byt
 	if _, err := rand.Read(handle); err != nil {
 		return nil, fmt.Errorf("failed to generate user handle: %w", err)
 	}
-	if _, err := s.db.ExecContext(ctx,
-		`UPDATE users SET webauthn_user_handle = $1 WHERE id = $2`, handle, userID); err != nil {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE users SET webauthn_user_handle = $1 WHERE id = $2 AND webauthn_user_handle IS NULL`,
+		handle, userID)
+	if err != nil {
 		return nil, fmt.Errorf("failed to persist user handle: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return nil, fmt.Errorf("failed to read rows affected: %w", err)
+	}
+	if n == 0 {
+		// A concurrent call won the compare-and-set; return the winner's handle.
+		if err := s.db.QueryRowContext(ctx,
+			`SELECT webauthn_user_handle FROM users WHERE id = $1`, userID).Scan(&handle); err != nil {
+			return nil, fmt.Errorf("failed to re-read user handle: %w", err)
+		}
 	}
 	return handle, nil
 }
@@ -129,11 +145,18 @@ func (s *WebAuthnStore) ListByHandle(ctx context.Context, handle []byte) ([]WebA
 
 // UpdateSignCount bumps the stored sign count and last_used_at for a credential.
 func (s *WebAuthnStore) UpdateSignCount(ctx context.Context, credentialID []byte, signCount uint32) error {
-	_, err := s.db.ExecContext(ctx, `
+	res, err := s.db.ExecContext(ctx, `
 		UPDATE webauthn_credentials SET sign_count = $1, last_used_at = now()
 		WHERE credential_id = $2`, int64(signCount), credentialID)
 	if err != nil {
 		return fmt.Errorf("failed to update sign count: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to read rows affected: %w", err)
+	}
+	if n == 0 {
+		return sql.ErrNoRows
 	}
 	return nil
 }
