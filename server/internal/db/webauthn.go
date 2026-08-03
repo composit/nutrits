@@ -8,7 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/lib/pq"
 )
+
+// ErrDuplicateCredential indicates a credential with the same credential id is
+// already registered.
+var ErrDuplicateCredential = errors.New("credential already registered")
 
 // WebAuthnCredential is a stored passkey credential, in driver-neutral primitive
 // types (the internal/webauthn package converts to/from go-webauthn's Credential).
@@ -109,6 +115,10 @@ func (s *WebAuthnStore) CreateCredential(ctx context.Context, c WebAuthnCredenti
 		c.UserID, c.CredentialID, c.PublicKey, c.AttestationType, transports,
 		c.AAGUID, int64(c.SignCount), c.BackupEligible, c.BackupState, name).Scan(&id)
 	if err != nil {
+		var pqErr *pq.Error
+		if errors.As(err, &pqErr) && pqErr.Code == "23505" {
+			return 0, ErrDuplicateCredential
+		}
 		return 0, fmt.Errorf("failed to insert credential: %w", err)
 	}
 	return id, nil

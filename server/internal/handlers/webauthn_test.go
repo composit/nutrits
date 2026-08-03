@@ -154,3 +154,52 @@ func TestWebAuthnList_Populated(t *testing.T) {
 		t.Fatalf("missing id 11 in response: %s", body)
 	}
 }
+
+// TestWebAuthnRegisterFinish_InvalidBody verifies that a malformed JSON body returns
+// 400 before any service or store call.
+func TestWebAuthnRegisterFinish_InvalidBody(t *testing.T) {
+	h := &WebAuthnHandler{creds: &fakeCreds{}}
+
+	req := httptest.NewRequest(http.MethodPost, "/passkeys/register/finish", strings.NewReader("{not json"))
+	req = req.WithContext(middleware.WithUserID(req.Context(), 5))
+	rr := httptest.NewRecorder()
+	h.RegisterFinish(rr, req)
+
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("want 400, got %d", rr.Code)
+	}
+}
+
+// TestWebAuthnRegisterFinish_NameTooLong verifies that a passkey name over the limit
+// returns 400 before any service or store call.
+func TestWebAuthnRegisterFinish_NameTooLong(t *testing.T) {
+	h := &WebAuthnHandler{creds: &fakeCreds{}}
+
+	longName := strings.Repeat("x", maxPasskeyNameLength+1)
+	body := `{"session_id":"s","name":"` + longName + `","credential":{}}`
+	req := httptest.NewRequest(http.MethodPost, "/passkeys/register/finish", strings.NewReader(body))
+	req = req.WithContext(middleware.WithUserID(req.Context(), 5))
+	rr := httptest.NewRecorder()
+	h.RegisterFinish(rr, req)
+
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("want 400, got %d", rr.Code)
+	}
+	if !strings.Contains(rr.Body.String(), "Passkey name too long") {
+		t.Fatalf("want name-too-long error, got %s", rr.Body.String())
+	}
+}
+
+// TestWebAuthnLoginFinish_InvalidBody verifies that a malformed JSON body returns
+// 400 before any service or store call.
+func TestWebAuthnLoginFinish_InvalidBody(t *testing.T) {
+	h := &WebAuthnHandler{creds: &fakeCreds{}}
+
+	req := httptest.NewRequest(http.MethodPost, "/passkeys/login/finish", strings.NewReader("{not json"))
+	rr := httptest.NewRecorder()
+	h.LoginFinish(rr, req)
+
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("want 400, got %d", rr.Code)
+	}
+}

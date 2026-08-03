@@ -3,6 +3,8 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -30,7 +32,7 @@ type webAuthnCredentials interface {
 
 // userGetter is the UsersStore subset used to load users for responses/registration.
 type userGetter interface {
-	GetByID(id int) (*models.User, string, error)
+	GetByID(ctx context.Context, id int) (*models.User, string, error)
 }
 
 // WebAuthnHandler handles passkey registration and login.
@@ -51,34 +53,37 @@ type finishRequest struct {
 	Credential json.RawMessage `json:"credential"`
 }
 
+// loadWebAuthnUser builds the go-webauthn user for an authenticated user by
+// loading the user record, ensuring a user handle, and listing stored credentials.
+func (h *WebAuthnHandler) loadWebAuthnUser(ctx context.Context, userID int) (*waservice.User, error) {
+	user, _, err := h.users.GetByID(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("load user: %w", err)
+	}
+	handle, err := h.creds.EnsureUserHandle(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("ensure user handle: %w", err)
+	}
+	stored, err := h.creds.ListByUser(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("list credentials: %w", err)
+	}
+	return waservice.NewUser(handle, user.Email, displayName(user), stored), nil
+}
+
 // RegisterBegin starts the passkey registration ceremony for an authenticated user.
 func (h *WebAuthnHandler) RegisterBegin(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	logger := middleware.GetLogger(ctx)
 	userID := middleware.GetUserID(ctx)
 
-	user, _, err := h.users.GetByID(userID)
+	waUser, err := h.loadWebAuthnUser(ctx, userID)
 	if err != nil {
 		logger.Error("Failed to load user for passkey registration", "error", err, "user_id", userID)
 		Error(w, http.StatusInternalServerError, "Registration failed")
 		return
 	}
 
-	handle, err := h.creds.EnsureUserHandle(ctx, userID)
-	if err != nil {
-		logger.Error("Failed to ensure user handle", "error", err, "user_id", userID)
-		Error(w, http.StatusInternalServerError, "Registration failed")
-		return
-	}
-
-	stored, err := h.creds.ListByUser(ctx, userID)
-	if err != nil {
-		logger.Error("Failed to list credentials for registration", "error", err, "user_id", userID)
-		Error(w, http.StatusInternalServerError, "Registration failed")
-		return
-	}
-
-	waUser := waservice.NewUser(handle, user.Email, displayName(user), stored)
 	opts, sessionID, err := h.svc.BeginRegistration(ctx, waUser, userID)
 	if err != nil {
 		logger.Error("Failed to begin passkey registration", "error", err, "user_id", userID)
@@ -107,36 +112,31 @@ func (h *WebAuthnHandler) RegisterFinish(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	user, _, err := h.users.GetByID(userID)
+	waUser, err := h.loadWebAuthnUser(ctx, userID)
 	if err != nil {
 		logger.Error("Failed to load user for passkey registration finish", "error", err, "user_id", userID)
 		Error(w, http.StatusInternalServerError, "Registration failed")
 		return
 	}
 
-	handle, err := h.creds.EnsureUserHandle(ctx, userID)
-	if err != nil {
-		logger.Error("Failed to ensure user handle for registration finish", "error", err, "user_id", userID)
-		Error(w, http.StatusInternalServerError, "Registration failed")
-		return
-	}
-
-	stored, err := h.creds.ListByUser(ctx, userID)
-	if err != nil {
-		logger.Error("Failed to list credentials for registration finish", "error", err, "user_id", userID)
-		Error(w, http.StatusInternalServerError, "Registration failed")
-		return
-	}
-
-	waUser := waservice.NewUser(handle, user.Email, displayName(user), stored)
-	cred, _, err := h.svc.FinishRegistration(ctx, waUser, req.SessionID, req.Credential)
+	cred, sessUserID, err := h.svc.FinishRegistration(ctx, waUser, req.SessionID, req.Credential)
 	if err != nil {
 		logger.Warn("Passkey registration failed", "error", err)
 		Error(w, http.StatusBadRequest, "Passkey registration failed")
 		return
 	}
+	if sessUserID != userID {
+		logger.Warn("Passkey registration session user mismatch", "session_user_id", sessUserID, "user_id", userID)
+		Error(w, http.StatusBadRequest, "Passkey registration failed")
+		return
+	}
 
 	if _, err := h.creds.CreateCredential(ctx, waservice.ToStored(userID, req.Name, cred)); err != nil {
+		if errors.Is(err, db.ErrDuplicateCredential) {
+			logger.Warn("Duplicate passkey credential", "user_id", userID)
+			Error(w, http.StatusConflict, "Passkey already registered")
+			return
+		}
 		logger.Error("Failed to store passkey credential", "error", err, "user_id", userID)
 		Error(w, http.StatusInternalServerError, "Registration failed")
 		return
@@ -193,6 +193,12 @@ func (h *WebAuthnHandler) LoginFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Synced passkeys legitimately report a sign count of 0, so a clone warning
+	// is a signal to surface, not grounds for rejection.
+	if cred.Authenticator.CloneWarning {
+		logger.Warn("Possible cloned authenticator", "user_id", matchedUserID)
+	}
+
 	if err := h.creds.UpdateSignCount(ctx, cred.ID, cred.Authenticator.SignCount); err != nil {
 		logger.Warn("Failed to update sign count after passkey login", "error", err)
 	}
@@ -204,7 +210,7 @@ func (h *WebAuthnHandler) LoginFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, _, err := h.users.GetByID(matchedUserID)
+	user, _, err := h.users.GetByID(ctx, matchedUserID)
 	if err != nil {
 		logger.Error("Failed to load user after passkey login", "error", err, "user_id", matchedUserID)
 		Error(w, http.StatusInternalServerError, "Login failed")

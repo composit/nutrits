@@ -21,10 +21,10 @@ func NewUsersStore(db *sql.DB) *UsersStore {
 }
 
 // GetByID retrieves a user by primary key.
-func (s *UsersStore) GetByID(id int) (*models.User, string, error) {
+func (s *UsersStore) GetByID(ctx context.Context, id int) (*models.User, string, error) {
 	var user models.User
 	var passwordHash string
-	err := s.db.QueryRow(`
+	err := s.db.QueryRowContext(ctx, `
 		SELECT id, email, password_hash, first_name, last_name, goals, created_at
 		FROM users WHERE id = $1`, id).
 		Scan(&user.ID, &user.Email, &passwordHash, &user.FirstName, &user.LastName, &user.Goals, &user.CreatedAt)
