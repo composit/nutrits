@@ -95,3 +95,40 @@ describe('App.vue handleMealSubmitted (Bug 1 regression)', () => {
     expect(meals[0].error_message).toBe('analysis blew up')
   })
 })
+
+describe('App.vue log-again prefill', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    api.fetchMealHistory.mockResolvedValue({ data: [] })
+    api.getUserGoals.mockResolvedValue({ data: { targets: null } })
+  })
+
+  it('opens the sheet with the description when TodayView emits log-again', async () => {
+    const wrapper = await mountAuthenticatedApp()
+
+    wrapper.findComponent({ name: 'TodayView' }).vm.$emit('log-again', 'Reheated lasagna')
+    await flushPromises()
+
+    const sheet = wrapper.findComponent({ name: 'LogSheet' })
+    expect(sheet.exists()).toBe(true)
+    expect(sheet.props('initialDescription')).toBe('Reheated lasagna')
+  })
+
+  it('opens a blank sheet from the TabBar + after a prior prefill', async () => {
+    const wrapper = await mountAuthenticatedApp()
+
+    // First open via log-again (sets a prefill)...
+    wrapper.findComponent({ name: 'TodayView' }).vm.$emit('log-again', 'Reheated lasagna')
+    await flushPromises()
+    // ...close it...
+    wrapper.findComponent({ name: 'LogSheet' }).vm.$emit('close')
+    await flushPromises()
+    // ...then open via the plain + button.
+    wrapper.findComponent({ name: 'TabBar' }).vm.$emit('log')
+    await flushPromises()
+
+    const sheet = wrapper.findComponent({ name: 'LogSheet' })
+    expect(sheet.exists()).toBe(true)
+    expect(sheet.props('initialDescription')).toBe('')
+  })
+})

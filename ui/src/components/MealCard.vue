@@ -4,7 +4,7 @@ import { ref, computed } from 'vue'
 const props = defineProps({
   meal: { type: Object, required: true },
 })
-defineEmits(['delete', 'retry'])
+defineEmits(['delete', 'retry', 'log-again'])
 
 const expanded = ref(false)
 const toggle = () => { expanded.value = !expanded.value }
@@ -40,6 +40,7 @@ const isPending = computed(() => props.meal.status === 'pending' || props.meal.s
       <p v-else-if="isFailed" class="analysis err">{{ meal.error_message || 'Analysis failed.' }}</p>
       <p v-else class="analysis">Analysis in progress…</p>
       <div class="actions">
+        <button class="link" @click="$emit('log-again', meal.meal_description)">Log again</button>
         <button v-if="isFailed" class="link" @click="$emit('retry', meal.id)">Retry</button>
         <button class="link danger" @click="$emit('delete', meal.id)">Delete</button>
       </div>
