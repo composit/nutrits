@@ -18,6 +18,7 @@ const isLoadingHistory = ref(false)
 const historyError = ref('')
 const activeTab = ref('today')
 const showLog = ref(false)
+const logPrefill = ref('')
 
 const loadMealHistory = async () => {
   if (!isAuthenticated.value) return
@@ -100,6 +101,8 @@ const handleMealRetry = async (id) => {
     handleMealFailed({ id, error: e.message })
   }
 }
+const openLog = () => { logPrefill.value = ''; showLog.value = true }
+const handleLogAgain = (description) => { logPrefill.value = description; showLog.value = true }
 const handleLoginSuccess = async () => {
   await loadMealHistory()
   await loadTargets()
@@ -126,15 +129,17 @@ onMounted(async () => {
         v-if="activeTab === 'today'"
         :meals="meals"
         :targets="targets"
-        @log="showLog = true"
+        @log="openLog"
         @delete="handleMealDeleted"
         @retry="handleMealRetry"
+        @log-again="handleLogAgain"
       />
       <HistoryView
         v-else-if="activeTab === 'history'"
         :meals="meals"
         @delete="handleMealDeleted"
         @retry="handleMealRetry"
+        @log-again="handleLogAgain"
       />
       <InsightsView v-else-if="activeTab === 'insights'" />
       <GoalsView
@@ -143,10 +148,11 @@ onMounted(async () => {
       />
     </main>
 
-    <TabBar :active="activeTab" @navigate="activeTab = $event" @log="showLog = true" />
+    <TabBar :active="activeTab" @navigate="activeTab = $event" @log="openLog" />
 
     <LogSheet
       v-if="showLog"
+      :initial-description="logPrefill"
       @close="showLog = false"
       @submitted="handleMealSubmitted"
     />
