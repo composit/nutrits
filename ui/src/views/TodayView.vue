@@ -10,7 +10,7 @@ const props = defineProps({
   meals: { type: Array, default: () => [] },
   targets: { type: Object, default: null }, // { <nutrient_key>: number } or null
 })
-defineEmits(['log', 'delete', 'retry'])
+defineEmits(['log', 'delete', 'retry', 'log-again'])
 
 const BAR_COLORS = {
   protein_g: 'var(--macro-protein)',
@@ -68,7 +68,8 @@ const barTargets = computed(() =>
     <h2 class="section-label">Today's meals</h2>
     <div v-if="todayMeals.length" class="meal-list">
       <MealCard v-for="m in todayMeals" :key="m.id" :meal="m"
-                @delete="$emit('delete', $event)" @retry="$emit('retry', $event)" />
+                @delete="$emit('delete', $event)" @retry="$emit('retry', $event)"
+                @log-again="$emit('log-again', $event)" />
     </div>
     <div v-else class="empty">
       <p>No meals logged today.</p>

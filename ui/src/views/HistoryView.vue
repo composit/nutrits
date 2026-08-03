@@ -5,7 +5,7 @@ import MealCard from '../components/MealCard.vue'
 import { sumNutrition } from '../utils/nutrition.js'
 
 const props = defineProps({ meals: { type: Array, default: () => [] } })
-defineEmits(['delete', 'retry'])
+defineEmits(['delete', 'retry', 'log-again'])
 
 const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const selected = ref(dayKey(new Date()))
@@ -34,7 +34,8 @@ const heading = computed(() => {
 
     <div v-if="dayMeals.length" class="meal-list">
       <MealCard v-for="m in dayMeals" :key="m.id" :meal="m"
-                @delete="$emit('delete', $event)" @retry="$emit('retry', $event)" />
+                @delete="$emit('delete', $event)" @retry="$emit('retry', $event)"
+                @log-again="$emit('log-again', $event)" />
     </div>
     <p v-else class="empty">No meals logged this day.</p>
   </section>
