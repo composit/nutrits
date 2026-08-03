@@ -103,6 +103,7 @@ const handleMealRetry = async (id) => {
 }
 const openLog = () => { logPrefill.value = ''; showLog.value = true }
 const handleLogAgain = (description) => { logPrefill.value = description; showLog.value = true }
+const closeLog = () => { showLog.value = false; logPrefill.value = '' }
 const handleLoginSuccess = async () => {
   await loadMealHistory()
   await loadTargets()
@@ -153,7 +154,7 @@ onMounted(async () => {
     <LogSheet
       v-if="showLog"
       :initial-description="logPrefill"
-      @close="showLog = false"
+      @close="closeLog"
       @submitted="handleMealSubmitted"
     />
   </div>
