@@ -163,9 +163,9 @@ export default {
 
         // Store auth state
         login(token, user)
-        
-        // Emit success event
-        emit('login-success', { token, user })
+
+        // Emit success event — include registered flag so App.vue can offer passkey enrollment
+        emit('login-success', { token, user, registered: !isLogin.value })
         
       } catch (err) {
         console.error('Authentication error:', err)

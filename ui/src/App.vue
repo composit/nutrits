@@ -7,6 +7,7 @@ import TodayView from './views/TodayView.vue'
 import HistoryView from './views/HistoryView.vue'
 import GoalsView from './views/GoalsView.vue'
 import InsightsView from './views/InsightsView.vue'
+import PasskeyPrompt from './components/PasskeyPrompt.vue'
 import { fetchMealHistory, getUserGoals, getMealImageUrl, deleteMeal, reanalyzeMeal, waitForMealAnalysis } from './services/api'
 import { useAuth } from './stores/auth'
 
@@ -19,6 +20,7 @@ const historyError = ref('')
 const activeTab = ref('today')
 const showLog = ref(false)
 const logPrefill = ref('')
+const showPasskeyPrompt = ref(false)
 
 const loadMealHistory = async () => {
   if (!isAuthenticated.value) return
@@ -104,9 +106,12 @@ const handleMealRetry = async (id) => {
 const openLog = () => { logPrefill.value = ''; showLog.value = true }
 const handleLogAgain = (description) => { logPrefill.value = description; showLog.value = true }
 const closeLog = () => { showLog.value = false; logPrefill.value = '' }
-const handleLoginSuccess = async () => {
+const handleLoginSuccess = async ({ registered } = {}) => {
   await loadMealHistory()
   await loadTargets()
+  if (registered && window.PublicKeyCredential) {
+    showPasskeyPrompt.value = true
+  }
 }
 const handleLogout = () => { logout(); meals.value = []; targets.value = null; historyError.value = '' }
 
@@ -125,6 +130,13 @@ onMounted(async () => {
   </div>
 
   <div v-else class="app-shell">
+    <div v-if="showPasskeyPrompt" class="passkey-prompt-overlay">
+      <PasskeyPrompt
+        @done="showPasskeyPrompt = false"
+        @dismiss="showPasskeyPrompt = false"
+      />
+    </div>
+
     <main class="content">
       <TodayView
         v-if="activeTab === 'today'"
@@ -164,4 +176,13 @@ onMounted(async () => {
 .auth-screen { min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: var(--sp-4); }
 .app-shell { max-width: var(--maxw); margin: 0 auto; min-height: 100dvh; }
 .content { padding: var(--sp-4) var(--sp-4) calc(var(--tabbar-h) + var(--sp-6)); }
+.passkey-prompt-overlay {
+  position: fixed;
+  top: var(--sp-4);
+  left: 50%;
+  transform: translateX(-50%);
+  width: calc(100% - var(--sp-8));
+  max-width: calc(var(--maxw) - var(--sp-8));
+  z-index: 100;
+}
 </style>
