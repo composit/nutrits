@@ -43,6 +43,7 @@
             placeholder="Enter your email"
             required
             :disabled="isLoading"
+            autocomplete="username webauthn"
           />
         </div>
 
@@ -101,9 +102,10 @@
 </template>
 
 <script>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useAuth } from '../stores/auth'
 import { loginUser, registerUser } from '../services/api'
+import { loginWithPasskey, conditionalUiAvailable } from '../composables/usePasskeys'
 
 export default {
   name: 'LoginForm',
@@ -172,6 +174,31 @@ export default {
         isLoading.value = false
       }
     }
+
+    // Conditional-UI (autofill) passkey login — background enhancement only.
+    let passkeyAbortController = null
+
+    onMounted(async () => {
+      if (!(await conditionalUiAvailable())) return
+      passkeyAbortController = new AbortController()
+      try {
+        const result = await loginWithPasskey({
+          signal: passkeyAbortController.signal,
+          conditional: true,
+        })
+        if (!result) return
+        const { token, user } = result
+        login(token, user)
+        emit('login-success', { token, user })
+      } catch (err) {
+        if (err.name === 'AbortError' || err.name === 'NotAllowedError') return
+        console.error('Passkey autofill error:', err)
+      }
+    })
+
+    onUnmounted(() => {
+      if (passkeyAbortController) passkeyAbortController.abort()
+    })
 
     return {
       isLogin,
