@@ -7,6 +7,12 @@ import (
 	walib "github.com/go-webauthn/webauthn/webauthn"
 )
 
+// SessionTypeRegister marks a session created by a registration ceremony.
+const SessionTypeRegister = "register"
+
+// SessionTypeLogin marks a session created by a login ceremony.
+const SessionTypeLogin = "login"
+
 // Session is the persisted WebAuthn ceremony state, keyed by an opaque id.
 type Session struct {
 	Data   walib.SessionData `json:"data"`

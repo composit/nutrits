@@ -2,6 +2,7 @@ package webauthn
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -9,7 +10,7 @@ import (
 func TestFinishRegistration_MissingSession(t *testing.T) {
 	svc := &Service{sessions: NewMemStore()} // wa unused on this path
 	_, _, err := svc.FinishRegistration(context.Background(), &User{}, "nope", []byte(`{}`))
-	if err != ErrSession {
+	if !errors.Is(err, ErrSession) {
 		t.Fatalf("want ErrSession, got %v", err)
 	}
 }
@@ -18,7 +19,7 @@ func TestFinishRegistration_MissingSession(t *testing.T) {
 func TestSession_SingleUse(t *testing.T) {
 	store := NewMemStore()
 	ctx := context.Background()
-	if err := store.Put(ctx, "abc", Session{Type: "login"}); err != nil {
+	if err := store.Put(ctx, "abc", Session{Type: SessionTypeLogin}); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok, _ := store.Take(ctx, "abc"); !ok {
@@ -33,10 +34,10 @@ func TestSession_SingleUse(t *testing.T) {
 func TestFinishLogin_WrongType(t *testing.T) {
 	store := NewMemStore()
 	ctx := context.Background()
-	_ = store.Put(ctx, "s1", Session{Type: "register"})
+	_ = store.Put(ctx, "s1", Session{Type: SessionTypeRegister})
 	svc := &Service{sessions: store}
 	_, err := svc.FinishLogin(ctx, "s1", []byte(`{}`), nil)
-	if err != ErrSession {
+	if !errors.Is(err, ErrSession) {
 		t.Fatalf("want ErrSession for wrong type, got %v", err)
 	}
 }
@@ -89,7 +90,7 @@ func TestNewService_MissingEnv(t *testing.T) {
 	if !ok {
 		t.Fatal("Take did not find the session stored by BeginLogin")
 	}
-	if sess.Type != "login" {
-		t.Fatalf("expected session type %q, got %q", "login", sess.Type)
+	if sess.Type != SessionTypeLogin {
+		t.Fatalf("expected session type %q, got %q", SessionTypeLogin, sess.Type)
 	}
 }

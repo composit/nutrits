@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/go-webauthn/webauthn/protocol"
 	walib "github.com/go-webauthn/webauthn/webauthn"
@@ -16,7 +17,9 @@ import (
 // ErrSession indicates a missing, expired, or already-consumed ceremony session.
 var ErrSession = errors.New("webauthn session not found")
 
-// ErrCeremony indicates the attestation/assertion failed verification.
+// ErrCeremony indicates the attestation/assertion failed verification. The
+// wrapped detail is for logs only — handlers must return a generic error to
+// clients and never echo err.Error().
 var ErrCeremony = errors.New("webauthn ceremony failed")
 
 // Service wraps go-webauthn and the session store.
@@ -33,10 +36,31 @@ func NewService(ctx context.Context, sessions SessionStore) (*Service, error) {
 	if rpID == "" || origins == "" || display == "" {
 		return nil, fmt.Errorf("WEBAUTHN_RP_ID, WEBAUTHN_RP_ORIGINS and WEBAUTHN_RP_DISPLAY_NAME must be set")
 	}
+	var originList []string
+	for _, o := range strings.Split(origins, ",") {
+		if o = strings.TrimSpace(o); o != "" {
+			originList = append(originList, o)
+		}
+	}
+	if len(originList) == 0 {
+		return nil, fmt.Errorf("WEBAUTHN_RP_ORIGINS contains no valid origins")
+	}
 	wa, err := walib.New(&walib.Config{
 		RPID:          rpID,
 		RPDisplayName: display,
-		RPOrigins:     strings.Split(origins, ","),
+		RPOrigins:     originList,
+		// Enforce challenge expiry server-side, independent of the session
+		// store's TTL (matches the DynamoStore sessionTTL of 5 minutes).
+		Timeouts: walib.TimeoutsConfig{
+			Login: walib.TimeoutConfig{
+				Enforce: true,
+				Timeout: 5 * time.Minute,
+			},
+			Registration: walib.TimeoutConfig{
+				Enforce: true,
+				Timeout: 5 * time.Minute,
+			},
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to init webauthn: %w", err)
@@ -47,15 +71,26 @@ func NewService(ctx context.Context, sessions SessionStore) (*Service, error) {
 // BeginRegistration starts enrolling a passkey for a logged-in user. It returns the
 // creation options to send to the browser and an opaque session id.
 func (s *Service) BeginRegistration(ctx context.Context, u *User, userID int) (*protocol.CredentialCreation, string, error) {
+	// Exclude already-enrolled credentials so the same authenticator can't
+	// register twice.
+	existing := u.WebAuthnCredentials()
+	exclusions := make([]protocol.CredentialDescriptor, 0, len(existing))
+	for _, cred := range existing {
+		exclusions = append(exclusions, protocol.CredentialDescriptor{
+			Type:         protocol.PublicKeyCredentialType,
+			CredentialID: cred.ID,
+		})
+	}
 	// Require a resident/discoverable credential so usernameless login works.
 	opts, session, err := s.wa.BeginRegistration(u,
 		walib.WithResidentKeyRequirement(protocol.ResidentKeyRequirementRequired),
+		walib.WithExclusions(exclusions),
 	)
 	if err != nil {
 		return nil, "", fmt.Errorf("begin registration: %w", err)
 	}
 	id := uuid.NewString()
-	if err := s.sessions.Put(ctx, id, Session{Data: *session, Type: "register", UserID: userID}); err != nil {
+	if err := s.sessions.Put(ctx, id, Session{Data: *session, Type: SessionTypeRegister, UserID: userID}); err != nil {
 		return nil, "", fmt.Errorf("store session: %w", err)
 	}
 	return opts, id, nil
@@ -67,7 +102,7 @@ func (s *Service) FinishRegistration(ctx context.Context, u *User, sessionID str
 	if err != nil {
 		return nil, 0, fmt.Errorf("take session: %w", err)
 	}
-	if !ok || sess.Type != "register" {
+	if !ok || sess.Type != SessionTypeRegister {
 		return nil, 0, ErrSession
 	}
 	parsed, err := protocol.ParseCredentialCreationResponseBody(bytes.NewReader(credential))
@@ -88,7 +123,7 @@ func (s *Service) BeginLogin(ctx context.Context) (*protocol.CredentialAssertion
 		return nil, "", fmt.Errorf("begin login: %w", err)
 	}
 	id := uuid.NewString()
-	if err := s.sessions.Put(ctx, id, Session{Data: *session, Type: "login"}); err != nil {
+	if err := s.sessions.Put(ctx, id, Session{Data: *session, Type: SessionTypeLogin}); err != nil {
 		return nil, "", fmt.Errorf("store session: %w", err)
 	}
 	return opts, id, nil
@@ -104,7 +139,7 @@ func (s *Service) FinishLogin(ctx context.Context, sessionID string, credential 
 	if err != nil {
 		return nil, fmt.Errorf("take session: %w", err)
 	}
-	if !ok || sess.Type != "login" {
+	if !ok || sess.Type != SessionTypeLogin {
 		return nil, ErrSession
 	}
 	parsed, err := protocol.ParseCredentialRequestResponseBody(bytes.NewReader(credential))
