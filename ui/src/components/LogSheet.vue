@@ -4,9 +4,12 @@ import BaseButton from './base/BaseButton.vue'
 import { submitMealForAnalysis } from '../services/api'
 import { useMealImage } from '../composables/useMealImage'
 
+const props = defineProps({
+  initialDescription: { type: String, default: '' },
+})
 const emit = defineEmits(['close', 'submitted'])
 
-const description = ref('')
+const description = ref(props.initialDescription)
 const dateTime = ref('')
 const isLoading = ref(false)
 const error = ref('')
