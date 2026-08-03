@@ -7,6 +7,8 @@ import TodayView from './views/TodayView.vue'
 import HistoryView from './views/HistoryView.vue'
 import GoalsView from './views/GoalsView.vue'
 import InsightsView from './views/InsightsView.vue'
+import PasskeyPrompt from './components/PasskeyPrompt.vue'
+import AccountPanel from './components/AccountPanel.vue'
 import { fetchMealHistory, getUserGoals, getMealImageUrl, deleteMeal, reanalyzeMeal, waitForMealAnalysis } from './services/api'
 import { useAuth } from './stores/auth'
 
@@ -19,6 +21,8 @@ const historyError = ref('')
 const activeTab = ref('today')
 const showLog = ref(false)
 const logPrefill = ref('')
+const showPasskeyPrompt = ref(false)
+const showAccount = ref(false)
 
 const loadMealHistory = async () => {
   if (!isAuthenticated.value) return
@@ -104,9 +108,12 @@ const handleMealRetry = async (id) => {
 const openLog = () => { logPrefill.value = ''; showLog.value = true }
 const handleLogAgain = (description) => { logPrefill.value = description; showLog.value = true }
 const closeLog = () => { showLog.value = false; logPrefill.value = '' }
-const handleLoginSuccess = async () => {
+const handleLoginSuccess = async ({ registered } = {}) => {
   await loadMealHistory()
   await loadTargets()
+  if (registered && window.PublicKeyCredential) {
+    showPasskeyPrompt.value = true
+  }
 }
 const handleLogout = () => { logout(); meals.value = []; targets.value = null; historyError.value = '' }
 
@@ -125,6 +132,20 @@ onMounted(async () => {
   </div>
 
   <div v-else class="app-shell">
+    <div v-if="showPasskeyPrompt" class="passkey-prompt-overlay">
+      <PasskeyPrompt
+        @done="showPasskeyPrompt = false"
+        @dismiss="showPasskeyPrompt = false"
+      />
+    </div>
+
+    <AccountPanel v-if="showAccount" @close="showAccount = false" />
+
+    <header class="app-header">
+      <button class="hdr-btn" aria-label="Account" @click="showAccount = true">⚙️</button>
+      <button class="hdr-btn hdr-logout" aria-label="Log out" @click="handleLogout">Sign out</button>
+    </header>
+
     <main class="content">
       <TodayView
         v-if="activeTab === 'today'"
@@ -163,5 +184,17 @@ onMounted(async () => {
 <style scoped>
 .auth-screen { min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: var(--sp-4); }
 .app-shell { max-width: var(--maxw); margin: 0 auto; min-height: 100dvh; }
-.content { padding: var(--sp-4) var(--sp-4) calc(var(--tabbar-h) + var(--sp-6)); }
+.app-header { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); }
+.hdr-btn { background: none; border: none; font-size: var(--fs-md); color: var(--text-muted); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); }
+.hdr-logout { font-size: var(--fs-sm); font-weight: 600; }
+.content { padding: 0 var(--sp-4) calc(var(--tabbar-h) + var(--sp-6)); }
+.passkey-prompt-overlay {
+  position: fixed;
+  top: var(--sp-4);
+  left: 50%;
+  transform: translateX(-50%);
+  width: calc(100% - var(--sp-8));
+  max-width: calc(var(--maxw) - var(--sp-8));
+  z-index: 100;
+}
 </style>

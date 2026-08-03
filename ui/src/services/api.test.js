@@ -8,6 +8,7 @@ vi.mock('axios', () => {
     get: vi.fn(),
     post: vi.fn(),
     put: vi.fn(),
+    patch: vi.fn(),
     delete: vi.fn(),
     interceptors: {
       request: { use: vi.fn() },
@@ -247,6 +248,50 @@ describe('API Service', () => {
 
       expect(axios.create().put).toHaveBeenCalledWith('/user/goals', {
         goals: 'Lose 10 pounds'
+      })
+    })
+  })
+
+  describe('passkeyLoginFinish', () => {
+    it('should POST to /webauthn/login/finish with session_id and credential', async () => {
+      const { passkeyLoginFinish } = await import('./api.js')
+      const mockResponse = { data: { token: 'jwt-token', user: { id: 1, email: 'test@example.com' } } }
+      axios.create().post.mockResolvedValueOnce(mockResponse)
+
+      const sessionId = 'session-abc'
+      const credential = { id: 'cred-id', rawId: 'base64url', type: 'public-key', response: {} }
+      const result = await passkeyLoginFinish(sessionId, credential)
+
+      expect(axios.create().post).toHaveBeenCalledWith('/webauthn/login/finish', {
+        session_id: sessionId,
+        credential,
+      })
+      expect(result).toEqual(mockResponse)
+    })
+  })
+
+  describe('deletePasskey', () => {
+    it('should call DELETE /webauthn/credentials/:id', async () => {
+      const { deletePasskey } = await import('./api.js')
+      const mockResponse = { data: {} }
+      axios.create().delete.mockResolvedValueOnce(mockResponse)
+
+      await deletePasskey('cred-id-123')
+
+      expect(axios.create().delete).toHaveBeenCalledWith('/webauthn/credentials/cred-id-123')
+    })
+  })
+
+  describe('renamePasskey', () => {
+    it('should call PATCH /webauthn/credentials/:id with the new name', async () => {
+      const { renamePasskey } = await import('./api.js')
+      const mockResponse = { data: { message: 'Passkey renamed' } }
+      axios.create().patch.mockResolvedValueOnce(mockResponse)
+
+      await renamePasskey(42, 'Work laptop')
+
+      expect(axios.create().patch).toHaveBeenCalledWith('/webauthn/credentials/42', {
+        name: 'Work laptop'
       })
     })
   })

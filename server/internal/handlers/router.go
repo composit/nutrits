@@ -27,6 +27,7 @@ func NewRouter(
 	describeHandler *DescribeHandler,
 	mealImageHandler *MealImageHandler,
 	tokensHandler *TokensHandler,
+	webAuthnHandler *WebAuthnHandler,
 	mcpHandler http.Handler,
 ) *Router {
 	mux := http.NewServeMux()
@@ -35,6 +36,8 @@ func NewRouter(
 	// Public routes (no auth required)
 	mux.HandleFunc("POST /register", authHandler.Register)
 	mux.HandleFunc("POST /login", authHandler.Login)
+	mux.HandleFunc("POST /webauthn/login/begin", webAuthnHandler.LoginBegin)
+	mux.HandleFunc("POST /webauthn/login/finish", webAuthnHandler.LoginFinish)
 
 	// Protected routes (auth required)
 	mux.Handle("POST /analyze-meal", middleware.Auth(http.HandlerFunc(mealsHandler.AnalyzeMeal)))
@@ -53,6 +56,13 @@ func NewRouter(
 	mux.Handle("POST /user/api-tokens", middleware.Auth(http.HandlerFunc(tokensHandler.Create)))
 	mux.Handle("GET /user/api-tokens", middleware.Auth(http.HandlerFunc(tokensHandler.List)))
 	mux.Handle("DELETE /user/api-tokens/{id}", middleware.Auth(http.HandlerFunc(tokensHandler.Delete)))
+
+	// Passkey (WebAuthn) management (JWT-protected).
+	mux.Handle("POST /webauthn/register/begin", middleware.Auth(http.HandlerFunc(webAuthnHandler.RegisterBegin)))
+	mux.Handle("POST /webauthn/register/finish", middleware.Auth(http.HandlerFunc(webAuthnHandler.RegisterFinish)))
+	mux.Handle("GET /webauthn/credentials", middleware.Auth(http.HandlerFunc(webAuthnHandler.List)))
+	mux.Handle("PATCH /webauthn/credentials/{id}", middleware.Auth(http.HandlerFunc(webAuthnHandler.Rename)))
+	mux.Handle("DELETE /webauthn/credentials/{id}", middleware.Auth(http.HandlerFunc(webAuthnHandler.Delete)))
 
 	// MCP server. No method prefix so the SDK handler dispatches POST/GET itself;
 	// authentication is handled inside mcpHandler via a Bearer API token (not JWT).

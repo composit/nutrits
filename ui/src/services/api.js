@@ -363,4 +363,71 @@ export const getMealImageUrl = async (mealId) => {
   return data.url
 }
 
+/**
+ * Begin passkey registration — returns {session_id, options}.
+ * Requires auth token (JWT interceptor handles it).
+ * @returns {Promise} - axios response with {session_id, options}
+ */
+export const passkeyRegisterBegin = () => {
+  return api.post('/webauthn/register/begin', {})
+}
+
+/**
+ * Finish passkey registration.
+ * @param {string} sessionId
+ * @param {string} name - human-readable name for the credential
+ * @param {Object} credential - encoded PublicKeyCredential from encodeCredential()
+ * @returns {Promise}
+ */
+export const passkeyRegisterFinish = (sessionId, name, credential) => {
+  return api.post('/webauthn/register/finish', { session_id: sessionId, name, credential })
+}
+
+/**
+ * Begin passkey login — public endpoint (no auth token required).
+ * Works without a JWT because the interceptor only adds Authorization when
+ * localStorage has a token — unauthenticated callers simply won't have one.
+ * @returns {Promise} - axios response with {session_id, options}
+ */
+export const passkeyLoginBegin = () => {
+  return api.post('/webauthn/login/begin', {})
+}
+
+/**
+ * Finish passkey login.
+ * @param {string} sessionId
+ * @param {Object} credential - encoded PublicKeyCredential from encodeCredential()
+ * @returns {Promise} - axios response with {token, user}
+ */
+export const passkeyLoginFinish = (sessionId, credential) => {
+  return api.post('/webauthn/login/finish', { session_id: sessionId, credential })
+}
+
+/**
+ * List passkeys registered for the current user.
+ * @returns {Promise} - axios response with array of credential descriptors
+ */
+export const listPasskeys = () => {
+  return api.get('/webauthn/credentials')
+}
+
+/**
+ * Delete a passkey by ID.
+ * @param {number} id - numeric DB row id of the passkey (from listPasskeys)
+ * @returns {Promise}
+ */
+export const deletePasskey = (id) => {
+  return api.delete(`/webauthn/credentials/${id}`)
+}
+
+/**
+ * Rename a passkey.
+ * @param {number} id - numeric DB row id of the passkey (from listPasskeys)
+ * @param {string} name - new human-readable name for the passkey
+ * @returns {Promise}
+ */
+export const renamePasskey = (id, name) => {
+  return api.patch(`/webauthn/credentials/${id}`, { name })
+}
+
 export default api

@@ -26,6 +26,7 @@ import (
 	"github.com/mr_mattr/nutrits/server/internal/jobs"
 	"github.com/mr_mattr/nutrits/server/internal/mcp"
 	"github.com/mr_mattr/nutrits/server/internal/storage"
+	webauthnpkg "github.com/mr_mattr/nutrits/server/internal/webauthn"
 )
 
 var (
@@ -102,8 +103,16 @@ func NewApp(ctx context.Context, logger *slog.Logger) (*App, error) {
 	tokensHandler := handlers.NewTokensHandler(tokenStore)
 	mcpHandler := mcp.NewHTTPHandler(mealsStore, tokenStore, logger)
 
+	webAuthnStore := db.NewWebAuthnStore(app.database)
+	webAuthnSessions := webauthnpkg.NewDynamoStore(dynamoClient)
+	webAuthnService, err := webauthnpkg.NewService(ctx, webAuthnSessions)
+	if err != nil {
+		return nil, fmt.Errorf("failed to init webauthn service: %w", err)
+	}
+	webAuthnHandler := handlers.NewWebAuthnHandler(webAuthnService, webAuthnStore, usersStore)
+
 	// Create router (implements http.Handler)
-	app.router = handlers.NewRouter(logger, mealsHandler, chatHandler, authHandler, jobsHandler, goalsHandler, uploadsHandler, describeHandler, mealImageHandler, tokensHandler, mcpHandler)
+	app.router = handlers.NewRouter(logger, mealsHandler, chatHandler, authHandler, jobsHandler, goalsHandler, uploadsHandler, describeHandler, mealImageHandler, tokensHandler, webAuthnHandler, mcpHandler)
 
 	logger.Info("Application initialized successfully")
 	return app, nil
@@ -219,7 +228,10 @@ func validateConfig(logger *slog.Logger) error {
 	isLocalMode := os.Getenv("BEDROCK_MOCK_URL") != ""
 
 	requiredVars := map[string]string{
-		"JWT_SECRET": os.Getenv("JWT_SECRET"),
+		"JWT_SECRET":               os.Getenv("JWT_SECRET"),
+		"WEBAUTHN_RP_ID":           os.Getenv("WEBAUTHN_RP_ID"),
+		"WEBAUTHN_RP_ORIGINS":      os.Getenv("WEBAUTHN_RP_ORIGINS"),
+		"WEBAUTHN_RP_DISPLAY_NAME": os.Getenv("WEBAUTHN_RP_DISPLAY_NAME"),
 	}
 
 	if isLocalMode {
