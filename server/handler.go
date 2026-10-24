@@ -25,6 +25,7 @@ import (
 	"github.com/mr_mattr/nutrits/server/internal/handlers"
 	"github.com/mr_mattr/nutrits/server/internal/jobs"
 	"github.com/mr_mattr/nutrits/server/internal/mcp"
+	"github.com/mr_mattr/nutrits/server/internal/oauth"
 	"github.com/mr_mattr/nutrits/server/internal/storage"
 	webauthnpkg "github.com/mr_mattr/nutrits/server/internal/webauthn"
 )
@@ -71,7 +72,6 @@ func NewApp(ctx context.Context, logger *slog.Logger) (*App, error) {
 	// Create stores and services
 	mealsStore := db.NewMealsStore(app.database)
 	usersStore := db.NewUsersStore(app.database)
-	tokenStore := db.NewTokenStore(app.database)
 	bedrockAgentClient := bedrockagentruntime.NewFromConfig(cfg)
 	bedrockRuntimeClient := bedrockruntime.NewFromConfig(cfg)
 	dynamoClient := dynamodb.NewFromConfig(cfg)
@@ -100,8 +100,15 @@ func NewApp(ctx context.Context, logger *slog.Logger) (*App, error) {
 	uploadsHandler := handlers.NewUploadsHandler(s3Store)
 	describeHandler := handlers.NewDescribeHandler(s3Store, visionAgent)
 	mealImageHandler := handlers.NewMealImageHandler(mealsStore, s3Store)
-	tokensHandler := handlers.NewTokensHandler(tokenStore)
-	mcpHandler := mcp.NewHTTPHandler(mealsStore, tokenStore, logger)
+	oauthClients := oauth.NewClientStore(app.database)
+	oauthGrants := oauth.NewGrantStore(app.database)
+	oauthCodes := oauth.NewCodeStore(dynamoClient)
+	pwVerifier := handlers.NewPasswordVerifier(usersStore)
+	oauthServer := oauth.NewServer(
+		oauth.Config{Issuer: os.Getenv("OAUTH_ISSUER")},
+		oauthClients, oauthGrants, oauthCodes, pwVerifier, logger,
+	)
+	mcpHandler := mcp.NewHTTPHandler(mealsStore, oauthServer.BearerAuth)
 
 	webAuthnStore := db.NewWebAuthnStore(app.database)
 	webAuthnSessions := webauthnpkg.NewDynamoStore(dynamoClient)
@@ -112,7 +119,7 @@ func NewApp(ctx context.Context, logger *slog.Logger) (*App, error) {
 	webAuthnHandler := handlers.NewWebAuthnHandler(webAuthnService, webAuthnStore, usersStore)
 
 	// Create router (implements http.Handler)
-	app.router = handlers.NewRouter(logger, mealsHandler, chatHandler, authHandler, jobsHandler, goalsHandler, uploadsHandler, describeHandler, mealImageHandler, tokensHandler, webAuthnHandler, mcpHandler)
+	app.router = handlers.NewRouter(logger, mealsHandler, chatHandler, authHandler, jobsHandler, goalsHandler, uploadsHandler, describeHandler, mealImageHandler, oauthServer, webAuthnHandler, mcpHandler)
 
 	logger.Info("Application initialized successfully")
 	return app, nil
@@ -229,6 +236,7 @@ func validateConfig(logger *slog.Logger) error {
 
 	requiredVars := map[string]string{
 		"JWT_SECRET":               os.Getenv("JWT_SECRET"),
+		"OAUTH_ISSUER":             os.Getenv("OAUTH_ISSUER"),
 		"WEBAUTHN_RP_ID":           os.Getenv("WEBAUTHN_RP_ID"),
 		"WEBAUTHN_RP_ORIGINS":      os.Getenv("WEBAUTHN_RP_ORIGINS"),
 		"WEBAUTHN_RP_DISPLAY_NAME": os.Getenv("WEBAUTHN_RP_DISPLAY_NAME"),
