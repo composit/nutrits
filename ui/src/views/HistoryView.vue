@@ -2,12 +2,15 @@
 import { ref, computed } from 'vue'
 import WeekStrip from '../components/WeekStrip.vue'
 import MealCard from '../components/MealCard.vue'
-import { sumNutrition } from '../utils/nutrition.js'
+import DayIncompleteToggle from '../components/DayIncompleteToggle.vue'
+import { sumNutrition, localDayKey as dayKey } from '../utils/nutrition.js'
 
-const props = defineProps({ meals: { type: Array, default: () => [] } })
-defineEmits(['delete', 'retry', 'log-again'])
+const props = defineProps({
+  meals: { type: Array, default: () => [] },
+  incompleteDays: { type: Set, default: () => new Set() }, // YYYY-MM-DD keys
+})
+defineEmits(['delete', 'retry', 'log-again', 'toggle-incomplete'])
 
-const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const selected = ref(dayKey(new Date()))
 
 const dayMeals = computed(() =>
@@ -29,7 +32,13 @@ const heading = computed(() => {
 
     <div class="day-head">
       <h2>{{ heading }}</h2>
-      <span class="total">{{ Math.round(totals.calories) }} cal</span>
+      <div class="day-meta">
+        <DayIncompleteToggle
+          :incomplete="incompleteDays.has(selected)"
+          @toggle="$emit('toggle-incomplete', { date: selected, incomplete: $event })"
+        />
+        <span class="total">{{ Math.round(totals.calories) }} cal</span>
+      </div>
     </div>
 
     <div v-if="dayMeals.length" class="meal-list">
@@ -45,6 +54,7 @@ const heading = computed(() => {
 .view-title { font-size: var(--fs-2xl); font-weight: 800; margin-bottom: var(--sp-4); }
 .day-head { display: flex; justify-content: space-between; align-items: baseline; margin: var(--sp-6) 0 var(--sp-3); }
 .day-head h2 { font-size: var(--fs-lg); font-weight: 700; }
+.day-meta { display: flex; align-items: baseline; gap: var(--sp-3); }
 .total { font-size: var(--fs-md); font-weight: 800; color: var(--accent); }
 .meal-list { display: flex; flex-direction: column; gap: var(--sp-3); }
 .empty { color: var(--text-muted); padding: var(--sp-6) 0; }

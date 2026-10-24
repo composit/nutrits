@@ -8,6 +8,12 @@ export const NUTRITION_ZERO = Object.freeze(
   Object.fromEntries(FIELDS.map((f) => [f, 0])),
 )
 
+/**
+ * Local calendar date of d as YYYY-MM-DD (the key used for per-day grouping and flags).
+ */
+export const localDayKey = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
 const sameLocalDay = (a, b) =>
   a.getFullYear() === b.getFullYear() &&
   a.getMonth() === b.getMonth() &&

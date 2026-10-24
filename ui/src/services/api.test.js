@@ -252,6 +252,35 @@ describe('API Service', () => {
     })
   })
 
+  describe('fetchIncompleteDays', () => {
+    it('should call GET /days/incomplete', async () => {
+      const { fetchIncompleteDays } = await import('./api.js')
+      const mockResponse = { data: { days: ['2026-10-20'] } }
+      axios.create().get.mockResolvedValueOnce(mockResponse)
+
+      const result = await fetchIncompleteDays()
+
+      expect(axios.create().get).toHaveBeenCalledWith('/days/incomplete')
+      expect(result).toEqual(mockResponse)
+    })
+  })
+
+  describe('setDayIncomplete', () => {
+    it('should PUT /days/incomplete with date and incomplete flag', async () => {
+      const { setDayIncomplete } = await import('./api.js')
+      const mockResponse = { data: { days: [] } }
+      axios.create().put.mockResolvedValueOnce(mockResponse)
+
+      const result = await setDayIncomplete('2026-10-20', false)
+
+      expect(axios.create().put).toHaveBeenCalledWith('/days/incomplete', {
+        date: '2026-10-20',
+        incomplete: false,
+      })
+      expect(result).toEqual(mockResponse)
+    })
+  })
+
   describe('passkeyLoginFinish', () => {
     it('should POST to /webauthn/login/finish with session_id and credential', async () => {
       const { passkeyLoginFinish } = await import('./api.js')

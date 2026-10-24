@@ -72,6 +72,7 @@ func NewApp(ctx context.Context, logger *slog.Logger) (*App, error) {
 	// Create stores and services
 	mealsStore := db.NewMealsStore(app.database)
 	usersStore := db.NewUsersStore(app.database)
+	daysStore := db.NewDaysStore(app.database)
 	bedrockAgentClient := bedrockagentruntime.NewFromConfig(cfg)
 	bedrockRuntimeClient := bedrockruntime.NewFromConfig(cfg)
 	dynamoClient := dynamodb.NewFromConfig(cfg)
@@ -93,10 +94,11 @@ func NewApp(ctx context.Context, logger *slog.Logger) (*App, error) {
 
 	// Create handlers
 	mealsHandler := handlers.NewMealsHandler(mealsStore, jobsStore, lambdaInvoker)
-	chatHandler := handlers.NewChatHandler(mealsStore, usersStore, aiAgent)
+	chatHandler := handlers.NewChatHandler(mealsStore, usersStore, daysStore, aiAgent)
 	authHandler := handlers.NewAuthHandler(usersStore)
 	jobsHandler := handlers.NewJobsHandler(jobsStore)
 	goalsHandler := handlers.NewGoalsHandler(usersStore)
+	daysHandler := handlers.NewDaysHandler(daysStore)
 	uploadsHandler := handlers.NewUploadsHandler(s3Store)
 	describeHandler := handlers.NewDescribeHandler(s3Store, visionAgent)
 	mealImageHandler := handlers.NewMealImageHandler(mealsStore, s3Store)
@@ -119,7 +121,7 @@ func NewApp(ctx context.Context, logger *slog.Logger) (*App, error) {
 	webAuthnHandler := handlers.NewWebAuthnHandler(webAuthnService, webAuthnStore, usersStore)
 
 	// Create router (implements http.Handler)
-	app.router = handlers.NewRouter(logger, mealsHandler, chatHandler, authHandler, jobsHandler, goalsHandler, uploadsHandler, describeHandler, mealImageHandler, oauthServer, webAuthnHandler, mcpHandler)
+	app.router = handlers.NewRouter(logger, mealsHandler, chatHandler, authHandler, jobsHandler, goalsHandler, daysHandler, uploadsHandler, describeHandler, mealImageHandler, oauthServer, webAuthnHandler, mcpHandler)
 
 	logger.Info("Application initialized successfully")
 	return app, nil

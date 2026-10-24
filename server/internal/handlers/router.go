@@ -24,6 +24,7 @@ func NewRouter(
 	authHandler *AuthHandler,
 	jobsHandler *JobsHandler,
 	goalsHandler *GoalsHandler,
+	daysHandler *DaysHandler,
 	uploadsHandler *UploadsHandler,
 	describeHandler *DescribeHandler,
 	mealImageHandler *MealImageHandler,
@@ -49,6 +50,8 @@ func NewRouter(
 	mux.Handle("GET /jobs/{jobId}", middleware.Auth(http.HandlerFunc(jobsHandler.GetJobStatus)))
 	mux.Handle("GET /user/goals", middleware.Auth(http.HandlerFunc(goalsHandler.GetGoals)))
 	mux.Handle("PUT /user/goals", middleware.Auth(http.HandlerFunc(goalsHandler.UpdateGoals)))
+	mux.Handle("GET /days/incomplete", middleware.Auth(http.HandlerFunc(daysHandler.ListIncomplete)))
+	mux.Handle("PUT /days/incomplete", middleware.Auth(http.HandlerFunc(daysHandler.SetIncomplete)))
 	mux.Handle("POST /uploads/meal-image", middleware.Auth(http.HandlerFunc(uploadsHandler.RequestUpload)))
 	mux.Handle("POST /describe-meal-image", middleware.Auth(http.HandlerFunc(describeHandler.Describe)))
 	mux.Handle("GET /meals/{id}/image-url", middleware.Auth(http.HandlerFunc(mealImageHandler.GetImageURL)))

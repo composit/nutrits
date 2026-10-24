@@ -3,14 +3,18 @@ import { computed } from 'vue'
 import NutritionRing from '../components/NutritionRing.vue'
 import MacroBar from '../components/MacroBar.vue'
 import MealCard from '../components/MealCard.vue'
-import { mealsForLocalDay, sumNutrition, progressPct } from '../utils/nutrition.js'
+import DayIncompleteToggle from '../components/DayIncompleteToggle.vue'
+import { mealsForLocalDay, sumNutrition, progressPct, localDayKey } from '../utils/nutrition.js'
 import { NUTRIENTS } from '../utils/nutrients.js'
 
 const props = defineProps({
   meals: { type: Array, default: () => [] },
   targets: { type: Object, default: null }, // { <nutrient_key>: number } or null
+  incompleteDays: { type: Set, default: () => new Set() }, // YYYY-MM-DD keys
 })
-defineEmits(['log', 'delete', 'retry', 'log-again'])
+defineEmits(['log', 'delete', 'retry', 'log-again', 'toggle-incomplete'])
+
+const todayKey = computed(() => localDayKey(new Date()))
 
 const BAR_COLORS = {
   protein_g: 'var(--macro-protein)',
@@ -42,7 +46,13 @@ const barTargets = computed(() =>
 
 <template>
   <section class="view">
-    <h1 class="view-title">Today</h1>
+    <div class="title-row">
+      <h1 class="view-title">Today</h1>
+      <DayIncompleteToggle
+        :incomplete="incompleteDays.has(todayKey)"
+        @toggle="$emit('toggle-incomplete', { date: todayKey, incomplete: $event })"
+      />
+    </div>
 
     <div class="summary">
       <NutritionRing
@@ -79,7 +89,8 @@ const barTargets = computed(() =>
 </template>
 
 <style scoped>
-.view-title { font-size: var(--fs-2xl); font-weight: 800; margin-bottom: var(--sp-4); }
+.title-row { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-4); }
+.view-title { font-size: var(--fs-2xl); font-weight: 800; }
 .summary { display: flex; gap: var(--sp-6); align-items: center; margin-bottom: var(--sp-6); }
 .macros { display: flex; flex-direction: column; gap: var(--sp-3); flex: 1; }
 .section-label { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); font-weight: 700; margin-bottom: var(--sp-3); }
