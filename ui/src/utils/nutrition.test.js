@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mealsForLocalDay, sumNutrition, progressPct, NUTRITION_ZERO } from './nutrition.js'
+import { mealsForLocalDay, sumNutrition, progressPct, localDayKey, NUTRITION_ZERO } from './nutrition.js'
 import { NUTRIENTS } from './nutrients.js'
 
 const meal = (eaten_at, status, nutrition) => ({ eaten_at, status, nutrition })
@@ -44,5 +44,17 @@ describe('progressPct', () => {
     expect(progressPct(1000, 2000)).toBe(50)
     expect(progressPct(2500, 2000)).toBe(100)
     expect(progressPct(333, 1000)).toBe(33)
+  })
+})
+
+describe('localDayKey', () => {
+  it('formats the local calendar date as zero-padded YYYY-MM-DD', () => {
+    expect(localDayKey(new Date(2026, 0, 5, 9, 0))).toBe('2026-01-05')
+    expect(localDayKey(new Date(2026, 11, 31, 23, 59))).toBe('2026-12-31')
+  })
+
+  it('uses the local date, not the UTC date', () => {
+    const lateNight = new Date(2026, 9, 20, 23, 30) // local Oct 20, 23:30
+    expect(localDayKey(lateNight)).toBe('2026-10-20')
   })
 })

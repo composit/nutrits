@@ -9,13 +9,14 @@ import GoalsView from './views/GoalsView.vue'
 import InsightsView from './views/InsightsView.vue'
 import PasskeyPrompt from './components/PasskeyPrompt.vue'
 import AccountPanel from './components/AccountPanel.vue'
-import { fetchMealHistory, getUserGoals, getMealImageUrl, deleteMeal, reanalyzeMeal, waitForMealAnalysis } from './services/api'
+import { fetchMealHistory, getUserGoals, getMealImageUrl, deleteMeal, reanalyzeMeal, waitForMealAnalysis, fetchIncompleteDays, setDayIncomplete } from './services/api'
 import { useAuth } from './stores/auth'
 
 const { isAuthenticated, logout, loadAuth } = useAuth()
 
 const meals = ref([])
 const targets = ref(null)
+const incompleteDays = ref(new Set()) // YYYY-MM-DD local dates marked incomplete
 const isLoadingHistory = ref(false)
 const historyError = ref('')
 const activeTab = ref('today')
@@ -65,6 +66,29 @@ const loadTargets = async () => {
   }
 }
 
+const loadIncompleteDays = async () => {
+  try {
+    const { data } = await fetchIncompleteDays()
+    incompleteDays.value = new Set(data?.days || [])
+  } catch (e) {
+    console.error('Failed to load incomplete days:', e)
+  }
+}
+
+const handleToggleIncomplete = async ({ date, incomplete }) => {
+  const prev = incompleteDays.value
+  const next = new Set(prev)
+  if (incomplete) next.add(date)
+  else next.delete(date)
+  incompleteDays.value = next
+  try {
+    await setDayIncomplete(date, incomplete)
+  } catch (e) {
+    console.error('Failed to update incomplete day:', e)
+    incompleteDays.value = prev // roll back the optimistic toggle
+  }
+}
+
 const handleMealSubmitted = async (pendingMeal) => {
   const { job_id, ...meal } = pendingMeal
   meals.value.unshift(meal)
@@ -111,17 +135,19 @@ const closeLog = () => { showLog.value = false; logPrefill.value = '' }
 const handleLoginSuccess = async ({ registered } = {}) => {
   await loadMealHistory()
   await loadTargets()
+  await loadIncompleteDays()
   if (registered && window.PublicKeyCredential) {
     showPasskeyPrompt.value = true
   }
 }
-const handleLogout = () => { logout(); meals.value = []; targets.value = null; historyError.value = '' }
+const handleLogout = () => { logout(); meals.value = []; targets.value = null; incompleteDays.value = new Set(); historyError.value = '' }
 
 onMounted(async () => {
   loadAuth()
   if (isAuthenticated.value) {
     await loadMealHistory()
     await loadTargets()
+    await loadIncompleteDays()
   }
 })
 </script>
@@ -151,14 +177,18 @@ onMounted(async () => {
         v-if="activeTab === 'today'"
         :meals="meals"
         :targets="targets"
+        :incomplete-days="incompleteDays"
         @log="openLog"
         @delete="handleMealDeleted"
         @retry="handleMealRetry"
         @log-again="handleLogAgain"
+        @toggle-incomplete="handleToggleIncomplete"
       />
       <HistoryView
         v-else-if="activeTab === 'history'"
         :meals="meals"
+        :incomplete-days="incompleteDays"
+        @toggle-incomplete="handleToggleIncomplete"
         @delete="handleMealDeleted"
         @retry="handleMealRetry"
         @log-again="handleLogAgain"

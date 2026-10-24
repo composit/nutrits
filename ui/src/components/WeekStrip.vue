@@ -1,14 +1,12 @@
 <script setup>
 import { computed } from 'vue'
-import { sumNutrition } from '../utils/nutrition.js'
+import { sumNutrition, localDayKey as dayKey } from '../utils/nutrition.js'
 
 const props = defineProps({
   meals: { type: Array, default: () => [] },
   selected: { type: String, default: '' }, // YYYY-MM-DD
 })
 defineEmits(['select'])
-
-const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
 const days = computed(() => {
   const out = []

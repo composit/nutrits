@@ -314,6 +314,24 @@ export const updateUserGoals = (goals, targets = null) => {
 }
 
 /**
+ * Fetch the local calendar days the user has marked incomplete.
+ * @returns {Promise} - axios response with { days: ['YYYY-MM-DD', ...] }
+ */
+export const fetchIncompleteDays = () => {
+  return api.get('/days/incomplete')
+}
+
+/**
+ * Mark or unmark a local calendar day as incomplete (not every meal logged).
+ * @param {string} date - YYYY-MM-DD in the user's local timezone
+ * @param {boolean} incomplete
+ * @returns {Promise} - axios response with the updated { days: [...] }
+ */
+export const setDayIncomplete = (date, incomplete) => {
+  return api.put('/days/incomplete', { date, incomplete })
+}
+
+/**
  * Request a presigned S3 PUT URL for a meal image.
  * @param {{ contentType: string, contentLength: number }} req
  * @returns {Promise<{ s3_key: string, upload_url: string, required_headers: Object<string,string> }>}
