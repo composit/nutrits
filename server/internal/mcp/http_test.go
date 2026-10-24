@@ -2,12 +2,12 @@ package mcp
 
 import (
 	"context"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/mr_mattr/nutrits/server/internal/middleware"
 )
 
 // bearerRoundTripper injects a fixed Bearer token on every outgoing request.
@@ -26,9 +26,24 @@ func bearerClient(token string) *http.Client {
 	return &http.Client{Transport: &bearerRoundTripper{token: token, base: http.DefaultTransport}}
 }
 
+// fakeAuth returns an AuthMiddleware that 401s when no Authorization header is
+// present and otherwise injects the given user id — enough to exercise the MCP
+// handler without the real OAuth token store.
+func fakeAuth(userID int) AuthMiddleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") == "" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(middleware.WithUserID(r.Context(), userID)))
+		})
+	}
+}
+
 func TestEndToEnd_LogMealOverHTTP(t *testing.T) {
 	fake := &fakeMealLogger{mealID: 7}
-	handler := NewHTTPHandler(fake, &fakeResolver{userID: 3}, slog.Default())
+	handler := NewHTTPHandler(fake, fakeAuth(3))
 	ts := httptest.NewServer(handler)
 	defer ts.Close()
 
@@ -67,7 +82,7 @@ func TestEndToEnd_LogMealOverHTTP(t *testing.T) {
 }
 
 func TestEndToEnd_Unauthorized(t *testing.T) {
-	handler := NewHTTPHandler(&fakeMealLogger{}, &fakeResolver{}, slog.Default())
+	handler := NewHTTPHandler(&fakeMealLogger{}, fakeAuth(0))
 	ts := httptest.NewServer(handler)
 	defer ts.Close()
 
@@ -84,7 +99,7 @@ func TestEndToEnd_Unauthorized(t *testing.T) {
 
 func TestEndToEnd_MissingNutrientRejected(t *testing.T) {
 	fake := &fakeMealLogger{mealID: 1}
-	handler := NewHTTPHandler(fake, &fakeResolver{userID: 3}, slog.Default())
+	handler := NewHTTPHandler(fake, fakeAuth(3))
 	ts := httptest.NewServer(handler)
 	defer ts.Close()
 

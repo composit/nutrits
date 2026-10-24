@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/mr_mattr/nutrits/server/internal/middleware"
+	"github.com/mr_mattr/nutrits/server/internal/oauth"
 )
 
 // Router handles HTTP request routing.
@@ -26,7 +27,7 @@ func NewRouter(
 	uploadsHandler *UploadsHandler,
 	describeHandler *DescribeHandler,
 	mealImageHandler *MealImageHandler,
-	tokensHandler *TokensHandler,
+	oauthServer *oauth.Server,
 	webAuthnHandler *WebAuthnHandler,
 	mcpHandler http.Handler,
 ) *Router {
@@ -52,10 +53,16 @@ func NewRouter(
 	mux.Handle("POST /describe-meal-image", middleware.Auth(http.HandlerFunc(describeHandler.Describe)))
 	mux.Handle("GET /meals/{id}/image-url", middleware.Auth(http.HandlerFunc(mealImageHandler.GetImageURL)))
 
-	// API token management (JWT-protected; used to mint MCP credentials).
-	mux.Handle("POST /user/api-tokens", middleware.Auth(http.HandlerFunc(tokensHandler.Create)))
-	mux.Handle("GET /user/api-tokens", middleware.Auth(http.HandlerFunc(tokensHandler.List)))
-	mux.Handle("DELETE /user/api-tokens/{id}", middleware.Auth(http.HandlerFunc(tokensHandler.Delete)))
+	// OAuth 2.1 authorization server (public — authenticated internally, not via JWT).
+	mux.HandleFunc("GET /.well-known/oauth-protected-resource", oauthServer.ProtectedResourceMetadata)
+	mux.HandleFunc("GET /.well-known/oauth-authorization-server", oauthServer.AuthorizationServerMetadata)
+	// Stage-suffixed variants (API Gateway stage path in the issuer URL).
+	mux.HandleFunc("GET /.well-known/oauth-protected-resource/{stage}", oauthServer.ProtectedResourceMetadata)
+	mux.HandleFunc("GET /.well-known/oauth-authorization-server/{stage}", oauthServer.AuthorizationServerMetadata)
+	mux.HandleFunc("POST /oauth/register", oauthServer.Register)
+	mux.HandleFunc("GET /oauth/authorize", oauthServer.AuthorizeGET)
+	mux.HandleFunc("POST /oauth/authorize", oauthServer.AuthorizePOST)
+	mux.HandleFunc("POST /oauth/token", oauthServer.Token)
 
 	// Passkey (WebAuthn) management (JWT-protected).
 	mux.Handle("POST /webauthn/register/begin", middleware.Auth(http.HandlerFunc(webAuthnHandler.RegisterBegin)))
@@ -65,7 +72,7 @@ func NewRouter(
 	mux.Handle("DELETE /webauthn/credentials/{id}", middleware.Auth(http.HandlerFunc(webAuthnHandler.Delete)))
 
 	// MCP server. No method prefix so the SDK handler dispatches POST/GET itself;
-	// authentication is handled inside mcpHandler via a Bearer API token (not JWT).
+	// authentication is handled inside mcpHandler via OAuth bearer token.
 	mux.Handle("/mcp", mcpHandler)
 
 	return r

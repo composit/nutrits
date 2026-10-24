@@ -73,8 +73,8 @@
           />
         </div>
 
-        <button 
-          type="submit" 
+        <button
+          type="submit"
           class="auth-button"
           :disabled="isLoading || !isFormValid"
           :class="{ 'loading': isLoading }"
@@ -82,6 +82,18 @@
           <span v-if="isLoading" class="loading-spinner"></span>
           {{ isLoading ? 'Please wait...' : (isLogin ? 'Sign In' : 'Create Account') }}
         </button>
+
+        <template v-if="isLogin && webAuthnSupported">
+          <div class="passkey-divider"><span>or</span></div>
+          <button
+            type="button"
+            class="passkey-button"
+            :disabled="isLoading || passkeyBusy"
+            @click="handlePasskeyButton"
+          >
+            🔑 Sign in with a passkey
+          </button>
+        </template>
       </form>
 
       <div class="auth-switch">
@@ -175,11 +187,16 @@ export default {
       }
     }
 
+    // Non-reactive constant: is WebAuthn API present at all?
+    const webAuthnSupported = !!window.PublicKeyCredential
+
     // Conditional-UI (autofill) passkey login — background enhancement only.
     let passkeyAbortController = null
 
-    onMounted(async () => {
+    const startConditionalAutofill = async () => {
       if (!(await conditionalUiAvailable())) return
+      // Abort any existing request before arming a new one.
+      if (passkeyAbortController) passkeyAbortController.abort()
       passkeyAbortController = new AbortController()
       try {
         const result = await loginWithPasskey({
@@ -194,11 +211,42 @@ export default {
         if (err.name === 'AbortError' || err.name === 'NotAllowedError') return
         console.error('Passkey autofill error:', err)
       }
+    }
+
+    onMounted(() => {
+      startConditionalAutofill()
     })
 
     onUnmounted(() => {
       if (passkeyAbortController) passkeyAbortController.abort()
     })
+
+    const passkeyBusy = ref(false)
+
+    const handlePasskeyButton = async () => {
+      // Abort any pending conditional autofill; a concurrent get() causes NotAllowedError.
+      if (passkeyAbortController) passkeyAbortController.abort()
+
+      passkeyBusy.value = true
+      try {
+        const result = await loginWithPasskey({ conditional: false })
+        if (!result) return
+        const { token, user } = result
+        login(token, user)
+        emit('login-success', { token, user })
+      } catch (err) {
+        if (err.name === 'AbortError' || err.name === 'NotAllowedError') {
+          // User cancelled the modal — silent, but re-arm autofill.
+        } else {
+          error.value = 'Passkey sign-in failed. Try your password.'
+          console.error('Passkey button error:', err)
+        }
+        // Re-arm conditional autofill so autofill keeps working after a cancelled modal.
+        startConditionalAutofill()
+      } finally {
+        passkeyBusy.value = false
+      }
+    }
 
     return {
       isLogin,
@@ -207,7 +255,10 @@ export default {
       formData,
       isFormValid,
       toggleMode,
-      handleSubmit
+      handleSubmit,
+      webAuthnSupported,
+      passkeyBusy,
+      handlePasskeyButton,
     }
   }
 }
@@ -377,6 +428,57 @@ export default {
   color: var(--error);
   text-align: center;
   font-size: var(--fs-sm);
+}
+
+.passkey-divider {
+  display: flex;
+  align-items: center;
+  text-align: center;
+  margin: var(--sp-3) 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.passkey-divider::before,
+.passkey-divider::after {
+  content: '';
+  flex: 1;
+  border-bottom: 1px solid var(--border);
+}
+
+.passkey-divider span {
+  padding: 0 var(--sp-2);
+}
+
+.passkey-button {
+  width: 100%;
+  padding: var(--sp-3) var(--sp-6);
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.2s ease, opacity 0.12s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+}
+
+.passkey-button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.passkey-button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.passkey-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 @media (max-width: 768px) {
