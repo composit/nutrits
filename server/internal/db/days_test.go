@@ -47,24 +47,24 @@ func TestDaysStore_SetUnsetIdempotent(t *testing.T) {
 	userID := createTestUser(t, sqlDB)
 
 	for range 2 {
-		if err := store.SetIncomplete(ctx, userID, day(t, "2026-10-20"), true); err != nil {
-			t.Fatalf("SetIncomplete(true): %v", err)
+		if err := store.SetComplete(ctx, userID, day(t, "2026-10-20"), true); err != nil {
+			t.Fatalf("SetComplete(true): %v", err)
 		}
 	}
-	got, err := store.ListIncomplete(ctx, userID, time.Time{}, time.Time{})
+	got, err := store.ListComplete(ctx, userID, time.Time{}, time.Time{})
 	if err != nil {
-		t.Fatalf("ListIncomplete: %v", err)
+		t.Fatalf("ListComplete: %v", err)
 	}
 	assertDays(t, got, "2026-10-20")
 
 	for range 2 {
-		if err := store.SetIncomplete(ctx, userID, day(t, "2026-10-20"), false); err != nil {
-			t.Fatalf("SetIncomplete(false): %v", err)
+		if err := store.SetComplete(ctx, userID, day(t, "2026-10-20"), false); err != nil {
+			t.Fatalf("SetComplete(false): %v", err)
 		}
 	}
-	got, err = store.ListIncomplete(ctx, userID, time.Time{}, time.Time{})
+	got, err = store.ListComplete(ctx, userID, time.Time{}, time.Time{})
 	if err != nil {
-		t.Fatalf("ListIncomplete: %v", err)
+		t.Fatalf("ListComplete: %v", err)
 	}
 	assertDays(t, got)
 }
@@ -76,8 +76,8 @@ func TestDaysStore_RangeFilter(t *testing.T) {
 	userID := createTestUser(t, sqlDB)
 
 	for _, d := range []string{"2026-10-22", "2026-10-18", "2026-10-20", "2026-10-25"} {
-		if err := store.SetIncomplete(ctx, userID, day(t, d), true); err != nil {
-			t.Fatalf("SetIncomplete(%s): %v", d, err)
+		if err := store.SetComplete(ctx, userID, day(t, d), true); err != nil {
+			t.Fatalf("SetComplete(%s): %v", d, err)
 		}
 	}
 
@@ -94,9 +94,9 @@ func TestDaysStore_RangeFilter(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := store.ListIncomplete(ctx, userID, tc.from, tc.to)
+			got, err := store.ListComplete(ctx, userID, tc.from, tc.to)
 			if err != nil {
-				t.Fatalf("ListIncomplete: %v", err)
+				t.Fatalf("ListComplete: %v", err)
 			}
 			assertDays(t, got, tc.want...)
 		})
@@ -110,22 +110,22 @@ func TestDaysStore_UserIsolation(t *testing.T) {
 	alice := createTestUser(t, sqlDB)
 	bob := createTestUser(t, sqlDB)
 
-	if err := store.SetIncomplete(ctx, alice, day(t, "2026-10-20"), true); err != nil {
-		t.Fatalf("SetIncomplete: %v", err)
+	if err := store.SetComplete(ctx, alice, day(t, "2026-10-20"), true); err != nil {
+		t.Fatalf("SetComplete: %v", err)
 	}
-	got, err := store.ListIncomplete(ctx, bob, time.Time{}, time.Time{})
+	got, err := store.ListComplete(ctx, bob, time.Time{}, time.Time{})
 	if err != nil {
-		t.Fatalf("ListIncomplete: %v", err)
+		t.Fatalf("ListComplete: %v", err)
 	}
 	assertDays(t, got)
 
 	// Unsetting for bob must not touch alice's row.
-	if err := store.SetIncomplete(ctx, bob, day(t, "2026-10-20"), false); err != nil {
-		t.Fatalf("SetIncomplete: %v", err)
+	if err := store.SetComplete(ctx, bob, day(t, "2026-10-20"), false); err != nil {
+		t.Fatalf("SetComplete: %v", err)
 	}
-	got, err = store.ListIncomplete(ctx, alice, time.Time{}, time.Time{})
+	got, err = store.ListComplete(ctx, alice, time.Time{}, time.Time{})
 	if err != nil {
-		t.Fatalf("ListIncomplete: %v", err)
+		t.Fatalf("ListComplete: %v", err)
 	}
 	assertDays(t, got, "2026-10-20")
 }
@@ -136,15 +136,15 @@ func TestDaysStore_UserDeleteCascades(t *testing.T) {
 	store := db.NewDaysStore(sqlDB)
 	userID := createTestUser(t, sqlDB)
 
-	if err := store.SetIncomplete(ctx, userID, day(t, "2026-10-20"), true); err != nil {
-		t.Fatalf("SetIncomplete: %v", err)
+	if err := store.SetComplete(ctx, userID, day(t, "2026-10-20"), true); err != nil {
+		t.Fatalf("SetComplete: %v", err)
 	}
 	if _, err := sqlDB.ExecContext(ctx, `DELETE FROM users WHERE id = $1`, userID); err != nil {
 		t.Fatalf("delete user: %v", err)
 	}
 	var n int
 	if err := sqlDB.QueryRowContext(ctx,
-		`SELECT count(*) FROM incomplete_days WHERE user_id = $1`, userID).Scan(&n); err != nil {
+		`SELECT count(*) FROM complete_days WHERE user_id = $1`, userID).Scan(&n); err != nil {
 		t.Fatalf("count: %v", err)
 	}
 	if n != 0 {

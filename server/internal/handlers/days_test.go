@@ -15,12 +15,12 @@ import (
 )
 
 type setCall struct {
-	userID     int
-	day        time.Time
-	incomplete bool
+	userID   int
+	day      time.Time
+	complete bool
 }
 
-// fakeDays is an in-memory incompleteDaysStore keyed by YYYY-MM-DD.
+// fakeDays is an in-memory completeDaysStore keyed by YYYY-MM-DD.
 type fakeDays struct {
 	days    map[string]bool
 	listErr error
@@ -28,7 +28,7 @@ type fakeDays struct {
 	sets    []setCall
 }
 
-func (f *fakeDays) ListIncomplete(ctx context.Context, userID int, from, to time.Time) ([]time.Time, error) {
+func (f *fakeDays) ListComplete(ctx context.Context, userID int, from, to time.Time) ([]time.Time, error) {
 	if f.listErr != nil {
 		return nil, f.listErr
 	}
@@ -44,15 +44,15 @@ func (f *fakeDays) ListIncomplete(ctx context.Context, userID int, from, to time
 	return out, nil
 }
 
-func (f *fakeDays) SetIncomplete(ctx context.Context, userID int, day time.Time, incomplete bool) error {
-	f.sets = append(f.sets, setCall{userID, day, incomplete})
+func (f *fakeDays) SetComplete(ctx context.Context, userID int, day time.Time, complete bool) error {
+	f.sets = append(f.sets, setCall{userID, day, complete})
 	if f.setErr != nil {
 		return f.setErr
 	}
 	if f.days == nil {
 		f.days = map[string]bool{}
 	}
-	if incomplete {
+	if complete {
 		f.days[day.Format(dayLayout)] = true
 	} else {
 		delete(f.days, day.Format(dayLayout))
@@ -62,20 +62,20 @@ func (f *fakeDays) SetIncomplete(ctx context.Context, userID int, day time.Time,
 
 func doDays(t *testing.T, h *DaysHandler, method, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(method, "/days/incomplete", strings.NewReader(body))
+	req := httptest.NewRequest(method, "/days/complete", strings.NewReader(body))
 	req = req.WithContext(middleware.WithUserID(req.Context(), 7))
 	rr := httptest.NewRecorder()
 	if method == http.MethodGet {
-		h.ListIncomplete(rr, req)
+		h.ListComplete(rr, req)
 	} else {
-		h.SetIncomplete(rr, req)
+		h.SetComplete(rr, req)
 	}
 	return rr
 }
 
 func decodeDays(t *testing.T, rr *httptest.ResponseRecorder) []string {
 	t.Helper()
-	var resp incompleteDaysResponse
+	var resp completeDaysResponse
 	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode response %q: %v", rr.Body.String(), err)
 	}
@@ -106,19 +106,19 @@ func TestDaysSetAndUnset(t *testing.T) {
 	fake := &fakeDays{}
 	h := NewDaysHandler(fake)
 
-	rr := doDays(t, h, http.MethodPut, `{"date":"2026-10-20","incomplete":true}`)
+	rr := doDays(t, h, http.MethodPut, `{"date":"2026-10-20","complete":true}`)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d: %s", rr.Code, rr.Body.String())
 	}
 	if got := decodeDays(t, rr); len(got) != 1 || got[0] != "2026-10-20" {
 		t.Fatalf("unexpected days after set: %v", got)
 	}
-	if len(fake.sets) != 1 || fake.sets[0].userID != 7 || !fake.sets[0].incomplete ||
+	if len(fake.sets) != 1 || fake.sets[0].userID != 7 || !fake.sets[0].complete ||
 		fake.sets[0].day.Format(dayLayout) != "2026-10-20" {
 		t.Fatalf("unexpected store call: %+v", fake.sets)
 	}
 
-	rr = doDays(t, h, http.MethodPut, `{"date":"2026-10-20","incomplete":false}`)
+	rr = doDays(t, h, http.MethodPut, `{"date":"2026-10-20","complete":false}`)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d", rr.Code)
 	}
@@ -130,11 +130,11 @@ func TestDaysSetAndUnset(t *testing.T) {
 // TestDaysSet_BadRequest verifies malformed PUT bodies are rejected before reaching the store.
 func TestDaysSet_BadRequest(t *testing.T) {
 	cases := map[string]string{
-		"bad body":           `{not json`,
-		"bad date":           `{"date":"10/20/2026","incomplete":true}`,
-		"impossible date":    `{"date":"2026-02-30","incomplete":true}`,
-		"missing date":       `{"incomplete":true}`,
-		"missing incomplete": `{"date":"2026-10-20"}`,
+		"bad body":         `{not json`,
+		"bad date":         `{"date":"10/20/2026","complete":true}`,
+		"impossible date":  `{"date":"2026-02-30","complete":true}`,
+		"missing date":     `{"complete":true}`,
+		"missing complete": `{"date":"2026-10-20"}`,
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -158,7 +158,7 @@ func TestDays_StoreErrors(t *testing.T) {
 	if rr.Code != http.StatusInternalServerError {
 		t.Fatalf("GET: want 500, got %d", rr.Code)
 	}
-	rr = doDays(t, NewDaysHandler(&fakeDays{setErr: boom}), http.MethodPut, `{"date":"2026-10-20","incomplete":true}`)
+	rr = doDays(t, NewDaysHandler(&fakeDays{setErr: boom}), http.MethodPut, `{"date":"2026-10-20","complete":true}`)
 	if rr.Code != http.StatusInternalServerError {
 		t.Fatalf("PUT: want 500, got %d", rr.Code)
 	}

@@ -24,12 +24,12 @@ const (
 type ChatHandler struct {
 	mealsStore *db.MealsStore
 	usersStore *db.UsersStore
-	daysStore  incompleteDaysStore
+	daysStore  completeDaysStore
 	aiAgent    *ai.NutritionAgent
 }
 
 // NewChatHandler creates a new ChatHandler.
-func NewChatHandler(mealsStore *db.MealsStore, usersStore *db.UsersStore, daysStore incompleteDaysStore, aiAgent *ai.NutritionAgent) *ChatHandler {
+func NewChatHandler(mealsStore *db.MealsStore, usersStore *db.UsersStore, daysStore completeDaysStore, aiAgent *ai.NutritionAgent) *ChatHandler {
 	return &ChatHandler{
 		mealsStore: mealsStore,
 		usersStore: usersStore,
@@ -111,16 +111,20 @@ USER'S NUTRITION GOALS AND PRIORITIES:
 `, userGoals)
 	}
 
-	// Fetch days the user marked incomplete within the meal history's date range
-	var incompleteDays []time.Time
-	if from, to, ok := incompleteDaysWindow(ctx, meals, userLoc, time.Now()); ok {
-		incompleteDays, err = h.daysStore.ListIncomplete(ctx, userID, from, to)
+	// Fetch days the user marked complete within the meal history's date range.
+	// The context is left out entirely if they can't be loaded, rather than
+	// telling the agent that no day is complete.
+	var completeDays []time.Time
+	completeContext := ""
+	if from, to, ok := completeDaysWindow(ctx, meals, userLoc, time.Now()); ok {
+		completeDays, err = h.daysStore.ListComplete(ctx, userID, from, to)
 		if err != nil {
-			logger.Warn("Failed to fetch incomplete days, continuing without them", "error", err)
-			incompleteDays = nil
+			logger.Warn("Failed to fetch complete days, continuing without them", "error", err)
+			completeDays = nil
+		} else {
+			completeContext = completeDaysContext(ctx, completeDays)
 		}
 	}
-	incompleteContext := incompleteDaysContext(ctx, incompleteDays)
 
 	// Build timezone context
 	timezoneContext := ""
@@ -136,7 +140,7 @@ MEAL HISTORY (%d meals):
 
 USER QUESTION: %s
 
-Please analyze the meal history and provide helpful insights to answer the user's question. Be specific and reference actual data from the meals when possible. If you can identify patterns, trends, or make recommendations based on the data, please include them. When relevant, consider the user's goals and priorities in your response. Focus on being helpful and informative.`, goalsContext, timezoneContext, incompleteContext, len(meals), string(mealData), chatReq.Question)
+Please analyze the meal history and provide helpful insights to answer the user's question. Be specific and reference actual data from the meals when possible. If you can identify patterns, trends, or make recommendations based on the data, please include them. When relevant, consider the user's goals and priorities in your response. Focus on being helpful and informative.`, goalsContext, timezoneContext, completeContext, len(meals), string(mealData), chatReq.Question)
 
 	logger.Info("Invoking nutrition agent for meal history chat analysis", "question_length", len(chatReq.Question), "meals_count", len(meals))
 	response, err := h.aiAgent.InvokeAgent(ctx, logger, prompt)
@@ -149,18 +153,18 @@ Please analyze the meal history and provide helpful insights to answer the user'
 	logger.Info("Agent meal history chat analysis completed successfully")
 
 	JSON(w, http.StatusOK, map[string]any{
-		"question":        chatReq.Question,
-		"response":        response,
-		"meals_analyzed":  len(meals),
-		"incomplete_days": len(incompleteDays),
+		"question":       chatReq.Question,
+		"response":       response,
+		"meals_analyzed": len(meals),
+		"complete_days":  len(completeDays),
 	})
 }
 
-// incompleteDaysWindow returns the local calendar dates spanned by the meal
+// completeDaysWindow returns the local calendar dates spanned by the meal
 // history: from the oldest meal's date to today, both in loc. Dates are returned
 // as midnight UTC so their YYYY-MM-DD matches the local date. ok is false when
 // there are no meals.
-func incompleteDaysWindow(ctx context.Context, meals []models.MealAnalysis, loc *time.Location, now time.Time) (from, to time.Time, ok bool) {
+func completeDaysWindow(ctx context.Context, meals []models.MealAnalysis, loc *time.Location, now time.Time) (from, to time.Time, ok bool) {
 	if len(meals) == 0 {
 		return time.Time{}, time.Time{}, false
 	}
@@ -179,17 +183,18 @@ func localDate(ctx context.Context, t time.Time, loc *time.Location) time.Time {
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
-// incompleteDaysContext builds the prompt block listing days the user marked
-// as incomplete, or "" when there are none.
-func incompleteDaysContext(ctx context.Context, days []time.Time) string {
+// completeDaysContext builds the prompt block listing days the user marked as
+// complete. Days are incomplete by default, so with none marked the block says
+// that no day's totals can be taken as full-day intake.
+func completeDaysContext(ctx context.Context, days []time.Time) string {
 	if len(days) == 0 {
-		return ""
+		return "\nCOMPLETE DAYS: none. The user has not marked any day as fully logged, so no day's logged totals are known to be full-day intake. Caveat any daily averages or weekly totals accordingly and do not infer under-eating from them.\n"
 	}
 	var b strings.Builder
-	b.WriteString("\nINCOMPLETE DAYS (the user marked these days as missing some meals; their logged totals are NOT full-day intake):\n")
+	b.WriteString("\nCOMPLETE DAYS (the user confirmed every meal was logged on these days; only their totals are full-day intake):\n")
 	for _, d := range days {
 		fmt.Fprintf(&b, "- %s\n", d.Format("2006-01-02 (Mon)"))
 	}
-	b.WriteString("When computing daily averages or weekly totals, exclude these days or clearly caveat them; do not infer under-eating from them.\n")
+	b.WriteString("Any other day may be missing meals. Base daily averages and weekly totals on the complete days, or clearly caveat other days; do not infer under-eating from days not listed.\n")
 	return b.String()
 }

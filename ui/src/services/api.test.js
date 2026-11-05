@@ -252,30 +252,30 @@ describe('API Service', () => {
     })
   })
 
-  describe('fetchIncompleteDays', () => {
-    it('should call GET /days/incomplete', async () => {
-      const { fetchIncompleteDays } = await import('./api.js')
+  describe('fetchCompleteDays', () => {
+    it('should call GET /days/complete', async () => {
+      const { fetchCompleteDays } = await import('./api.js')
       const mockResponse = { data: { days: ['2026-10-20'] } }
       axios.create().get.mockResolvedValueOnce(mockResponse)
 
-      const result = await fetchIncompleteDays()
+      const result = await fetchCompleteDays()
 
-      expect(axios.create().get).toHaveBeenCalledWith('/days/incomplete')
+      expect(axios.create().get).toHaveBeenCalledWith('/days/complete')
       expect(result).toEqual(mockResponse)
     })
   })
 
-  describe('setDayIncomplete', () => {
-    it('should PUT /days/incomplete with date and incomplete flag', async () => {
-      const { setDayIncomplete } = await import('./api.js')
+  describe('setDayComplete', () => {
+    it('should PUT /days/complete with date and complete flag', async () => {
+      const { setDayComplete } = await import('./api.js')
       const mockResponse = { data: { days: [] } }
       axios.create().put.mockResolvedValueOnce(mockResponse)
 
-      const result = await setDayIncomplete('2026-10-20', false)
+      const result = await setDayComplete('2026-10-20', false)
 
-      expect(axios.create().put).toHaveBeenCalledWith('/days/incomplete', {
+      expect(axios.create().put).toHaveBeenCalledWith('/days/complete', {
         date: '2026-10-20',
-        incomplete: false,
+        complete: false,
       })
       expect(result).toEqual(mockResponse)
     })

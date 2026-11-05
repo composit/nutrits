@@ -9,8 +9,8 @@ vi.mock('./services/api', () => ({
   deleteMeal: vi.fn(() => Promise.resolve()),
   reanalyzeMeal: vi.fn(() => Promise.resolve({ data: {} })),
   waitForMealAnalysis: vi.fn(),
-  fetchIncompleteDays: vi.fn(() => Promise.resolve({ data: { days: [] } })),
-  setDayIncomplete: vi.fn(() => Promise.resolve({ data: { days: [] } })),
+  fetchCompleteDays: vi.fn(() => Promise.resolve({ data: { days: [] } })),
+  setDayComplete: vi.fn(() => Promise.resolve({ data: { days: [] } })),
 }))
 
 import App from './App.vue'
@@ -135,43 +135,43 @@ describe('App.vue log-again prefill', () => {
   })
 })
 
-describe('App.vue incomplete days', () => {
+describe('App.vue complete days', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     api.fetchMealHistory.mockResolvedValue({ data: [] })
     api.getUserGoals.mockResolvedValue({ data: { targets: null } })
-    api.fetchIncompleteDays.mockResolvedValue({ data: { days: ['2026-10-20'] } })
-    api.setDayIncomplete.mockResolvedValue({ data: { days: [] } })
+    api.fetchCompleteDays.mockResolvedValue({ data: { days: ['2026-10-20'] } })
+    api.setDayComplete.mockResolvedValue({ data: { days: [] } })
   })
 
-  const incompleteFromToday = (wrapper) =>
-    wrapper.findComponent({ name: 'TodayView' }).props('incompleteDays')
+  const completeFromToday = (wrapper) =>
+    wrapper.findComponent({ name: 'TodayView' }).props('completeDays')
 
-  it('loads incomplete days on mount and passes them to TodayView', async () => {
+  it('loads complete days on mount and passes them to TodayView', async () => {
     const wrapper = await mountAuthenticatedApp()
 
-    expect(api.fetchIncompleteDays).toHaveBeenCalled()
-    expect([...incompleteFromToday(wrapper)]).toEqual(['2026-10-20'])
+    expect(api.fetchCompleteDays).toHaveBeenCalled()
+    expect([...completeFromToday(wrapper)]).toEqual(['2026-10-20'])
   })
 
   it('applies a toggle optimistically and persists it', async () => {
     const wrapper = await mountAuthenticatedApp()
 
-    wrapper.findComponent({ name: 'TodayView' }).vm.$emit('toggle-incomplete', { date: '2026-10-21', incomplete: true })
+    wrapper.findComponent({ name: 'TodayView' }).vm.$emit('toggle-complete', { date: '2026-10-21', complete: true })
     await flushPromises()
 
-    expect(api.setDayIncomplete).toHaveBeenCalledWith('2026-10-21', true)
-    expect([...incompleteFromToday(wrapper)].sort()).toEqual(['2026-10-20', '2026-10-21'])
+    expect(api.setDayComplete).toHaveBeenCalledWith('2026-10-21', true)
+    expect([...completeFromToday(wrapper)].sort()).toEqual(['2026-10-20', '2026-10-21'])
   })
 
   it('rolls back the toggle when the API call fails', async () => {
-    api.setDayIncomplete.mockRejectedValue(new Error('nope'))
+    api.setDayComplete.mockRejectedValue(new Error('nope'))
     const wrapper = await mountAuthenticatedApp()
 
-    wrapper.findComponent({ name: 'TodayView' }).vm.$emit('toggle-incomplete', { date: '2026-10-20', incomplete: false })
+    wrapper.findComponent({ name: 'TodayView' }).vm.$emit('toggle-complete', { date: '2026-10-20', complete: false })
     await flushPromises()
 
-    expect(api.setDayIncomplete).toHaveBeenCalledWith('2026-10-20', false)
-    expect([...incompleteFromToday(wrapper)]).toEqual(['2026-10-20'])
+    expect(api.setDayComplete).toHaveBeenCalledWith('2026-10-20', false)
+    expect([...completeFromToday(wrapper)]).toEqual(['2026-10-20'])
   })
 })

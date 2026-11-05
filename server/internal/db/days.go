@@ -12,7 +12,7 @@ import (
 // them across a day boundary.
 const dayLayout = "2006-01-02"
 
-// DaysStore persists per-user, per-calendar-day flags (currently: incomplete days).
+// DaysStore persists per-user, per-calendar-day flags (currently: complete days).
 type DaysStore struct {
 	db *sql.DB
 }
@@ -20,19 +20,19 @@ type DaysStore struct {
 // NewDaysStore creates a new DaysStore.
 func NewDaysStore(db *sql.DB) *DaysStore { return &DaysStore{db: db} }
 
-// ListIncomplete returns the user's incomplete days within [from, to], ordered by
+// ListComplete returns the user's complete days within [from, to], ordered by
 // day. Only the calendar date of from/to is used. A zero from or to leaves that
 // end of the range unbounded. Returned days are midnight UTC.
-func (s *DaysStore) ListIncomplete(ctx context.Context, userID int, from, to time.Time) ([]time.Time, error) {
+func (s *DaysStore) ListComplete(ctx context.Context, userID int, from, to time.Time) ([]time.Time, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT day FROM incomplete_days
+		SELECT day FROM complete_days
 		WHERE user_id = $1
 		  AND ($2::date IS NULL OR day >= $2::date)
 		  AND ($3::date IS NULL OR day <= $3::date)
 		ORDER BY day`,
 		userID, dateArg(ctx, from), dateArg(ctx, to))
 	if err != nil {
-		return nil, fmt.Errorf("failed to query incomplete days: %w", err)
+		return nil, fmt.Errorf("failed to query complete days: %w", err)
 	}
 	defer rows.Close()
 
@@ -40,26 +40,26 @@ func (s *DaysStore) ListIncomplete(ctx context.Context, userID int, from, to tim
 	for rows.Next() {
 		var d time.Time
 		if err := rows.Scan(&d); err != nil {
-			return nil, fmt.Errorf("failed to scan incomplete day: %w", err)
+			return nil, fmt.Errorf("failed to scan complete day: %w", err)
 		}
 		days = append(days, time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC))
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("failed to iterate incomplete days: %w", err)
+		return nil, fmt.Errorf("failed to iterate complete days: %w", err)
 	}
 	return days, nil
 }
 
-// SetIncomplete marks (incomplete=true) or unmarks the user's calendar day. Both
+// SetComplete marks (complete=true) or unmarks the user's calendar day. Both
 // directions are idempotent.
-func (s *DaysStore) SetIncomplete(ctx context.Context, userID int, day time.Time, incomplete bool) error {
-	query := `DELETE FROM incomplete_days WHERE user_id = $1 AND day = $2::date`
-	if incomplete {
-		query = `INSERT INTO incomplete_days (user_id, day) VALUES ($1, $2::date)
+func (s *DaysStore) SetComplete(ctx context.Context, userID int, day time.Time, complete bool) error {
+	query := `DELETE FROM complete_days WHERE user_id = $1 AND day = $2::date`
+	if complete {
+		query = `INSERT INTO complete_days (user_id, day) VALUES ($1, $2::date)
 			ON CONFLICT (user_id, day) DO NOTHING`
 	}
 	if _, err := s.db.ExecContext(ctx, query, userID, day.Format(dayLayout)); err != nil {
-		return fmt.Errorf("failed to set incomplete day: %w", err)
+		return fmt.Errorf("failed to set complete day: %w", err)
 	}
 	return nil
 }

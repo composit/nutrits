@@ -3,16 +3,16 @@ import { computed } from 'vue'
 import NutritionRing from '../components/NutritionRing.vue'
 import MacroBar from '../components/MacroBar.vue'
 import MealCard from '../components/MealCard.vue'
-import DayIncompleteToggle from '../components/DayIncompleteToggle.vue'
+import DayCompleteToggle from '../components/DayCompleteToggle.vue'
 import { mealsForLocalDay, sumNutrition, progressPct, localDayKey } from '../utils/nutrition.js'
 import { NUTRIENTS } from '../utils/nutrients.js'
 
 const props = defineProps({
   meals: { type: Array, default: () => [] },
   targets: { type: Object, default: null }, // { <nutrient_key>: number } or null
-  incompleteDays: { type: Set, default: () => new Set() }, // YYYY-MM-DD keys
+  completeDays: { type: Set, default: () => new Set() }, // YYYY-MM-DD keys
 })
-defineEmits(['log', 'delete', 'retry', 'log-again', 'toggle-incomplete'])
+defineEmits(['log', 'delete', 'retry', 'log-again', 'toggle-complete'])
 
 const todayKey = computed(() => localDayKey(new Date()))
 
@@ -48,9 +48,9 @@ const barTargets = computed(() =>
   <section class="view">
     <div class="title-row">
       <h1 class="view-title">Today</h1>
-      <DayIncompleteToggle
-        :incomplete="incompleteDays.has(todayKey)"
-        @toggle="$emit('toggle-incomplete', { date: todayKey, incomplete: $event })"
+      <DayCompleteToggle
+        :complete="completeDays.has(todayKey)"
+        @toggle="$emit('toggle-complete', { date: todayKey, complete: $event })"
       />
     </div>
 

@@ -2,14 +2,14 @@
 import { ref, computed } from 'vue'
 import WeekStrip from '../components/WeekStrip.vue'
 import MealCard from '../components/MealCard.vue'
-import DayIncompleteToggle from '../components/DayIncompleteToggle.vue'
+import DayCompleteToggle from '../components/DayCompleteToggle.vue'
 import { sumNutrition, localDayKey as dayKey } from '../utils/nutrition.js'
 
 const props = defineProps({
   meals: { type: Array, default: () => [] },
-  incompleteDays: { type: Set, default: () => new Set() }, // YYYY-MM-DD keys
+  completeDays: { type: Set, default: () => new Set() }, // YYYY-MM-DD keys
 })
-defineEmits(['delete', 'retry', 'log-again', 'toggle-incomplete'])
+defineEmits(['delete', 'retry', 'log-again', 'toggle-complete'])
 
 const selected = ref(dayKey(new Date()))
 
@@ -33,9 +33,9 @@ const heading = computed(() => {
     <div class="day-head">
       <h2>{{ heading }}</h2>
       <div class="day-meta">
-        <DayIncompleteToggle
-          :incomplete="incompleteDays.has(selected)"
-          @toggle="$emit('toggle-incomplete', { date: selected, incomplete: $event })"
+        <DayCompleteToggle
+          :complete="completeDays.has(selected)"
+          @toggle="$emit('toggle-complete', { date: selected, complete: $event })"
         />
         <span class="total">{{ Math.round(totals.calories) }} cal</span>
       </div>

@@ -9,26 +9,14 @@ import (
 	"github.com/mr_mattr/nutrits/server/models"
 )
 
-// TestIncompleteDaysContext_Empty verifies no prompt block is emitted without incomplete days.
-func TestIncompleteDaysContext_Empty(t *testing.T) {
-	if got := incompleteDaysContext(context.Background(), nil); got != "" {
-		t.Fatalf("want empty string, got %q", got)
-	}
-}
-
-// TestIncompleteDaysContext_ListsDays verifies the block lists each date with its weekday and the instruction.
-func TestIncompleteDaysContext_ListsDays(t *testing.T) {
-	days := []time.Time{
-		time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC),
-	}
-	got := incompleteDaysContext(context.Background(), days)
+// TestCompleteDaysContext_Empty verifies that with no complete days the block
+// says no day is known to be fully logged, since days are incomplete by default.
+func TestCompleteDaysContext_Empty(t *testing.T) {
+	got := completeDaysContext(context.Background(), nil)
 	for _, want := range []string{
-		"INCOMPLETE DAYS",
-		"NOT full-day intake",
-		"- 2026-10-20 (Tue)",
-		"- 2026-10-22 (Thu)",
-		"exclude these days or clearly caveat them",
+		"COMPLETE DAYS: none",
+		"no day's logged totals are known to be full-day intake",
+		"do not infer under-eating",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
@@ -36,8 +24,29 @@ func TestIncompleteDaysContext_ListsDays(t *testing.T) {
 	}
 }
 
-// TestIncompleteDaysWindow verifies the window spans the oldest meal's local date to today's local date.
-func TestIncompleteDaysWindow(t *testing.T) {
+// TestCompleteDaysContext_ListsDays verifies the block lists each date with its weekday and the instruction.
+func TestCompleteDaysContext_ListsDays(t *testing.T) {
+	days := []time.Time{
+		time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC),
+		time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC),
+	}
+	got := completeDaysContext(context.Background(), days)
+	for _, want := range []string{
+		"COMPLETE DAYS (",
+		"only their totals are full-day intake",
+		"- 2026-10-20 (Tue)",
+		"- 2026-10-22 (Thu)",
+		"Any other day may be missing meals",
+		"do not infer under-eating from days not listed",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+}
+
+// TestCompleteDaysWindow verifies the window spans the oldest meal's local date to today's local date.
+func TestCompleteDaysWindow(t *testing.T) {
 	ctx := context.Background()
 	chicago, err := time.LoadLocation("America/Chicago")
 	if err != nil {
@@ -62,7 +71,7 @@ func TestIncompleteDaysWindow(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			from, to, ok := incompleteDaysWindow(ctx, meals, tc.loc, now)
+			from, to, ok := completeDaysWindow(ctx, meals, tc.loc, now)
 			if !ok {
 				t.Fatal("want ok")
 			}
@@ -75,7 +84,7 @@ func TestIncompleteDaysWindow(t *testing.T) {
 		})
 	}
 
-	if _, _, ok := incompleteDaysWindow(ctx, nil, time.UTC, now); ok {
+	if _, _, ok := completeDaysWindow(ctx, nil, time.UTC, now); ok {
 		t.Fatal("want !ok with no meals")
 	}
 }
