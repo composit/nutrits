@@ -68,6 +68,10 @@
             type="text"
             class="form-input"
             placeholder="Enter your invite code"
+            autocapitalize="off"
+            autocomplete="off"
+            autocorrect="off"
+            spellcheck="false"
             required
             :disabled="isLoading"
           />
@@ -168,7 +172,7 @@ export default {
         const apiCall = isLogin.value ? loginUser : registerUser
         const payload = isLogin.value 
           ? { email: formData.value.email, password: formData.value.password }
-          : formData.value
+          : { ...formData.value, invite_code: formData.value.invite_code.trim() }
 
         const response = await apiCall(payload)
         const { token, user } = response.data

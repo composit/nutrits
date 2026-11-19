@@ -2,11 +2,13 @@
 package handlers
 
 import (
+	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"net/http"
 	"os"
 	"regexp"
+	"strings"
 	"unicode"
 
 	"github.com/mr_mattr/nutrits/server/internal/db"
@@ -84,6 +86,13 @@ func getInviteCode() string {
 	return os.Getenv("INVITE_CODE")
 }
 
+// inviteCodeMatches reports whether got equals want, ignoring surrounding
+// whitespace (mobile keyboards often append a space). The comparison is
+// constant-time and stays case-sensitive.
+func inviteCodeMatches(got, want string) bool {
+	return subtle.ConstantTimeCompare([]byte(strings.TrimSpace(got)), []byte(strings.TrimSpace(want))) == 1
+}
+
 // Register handles user registration.
 func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	logger := middleware.GetLogger(r.Context())
@@ -126,7 +135,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusInternalServerError, "Registration is currently unavailable")
 		return
 	}
-	if userReq.InviteCode != validInviteCode {
+	if !inviteCodeMatches(userReq.InviteCode, validInviteCode) {
 		logger.Warn("Invalid invite code", "email", userReq.Email)
 		Error(w, http.StatusForbidden, "Invalid invite code")
 		return
