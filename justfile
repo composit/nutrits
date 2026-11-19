@@ -283,6 +283,21 @@ deploy-ui env:
     build_dir="$REPO_ROOT/build"
     mkdir -p "$build_dir"
 
+    # Resolve the CloudFront distribution BEFORE touching the bucket. `s3 sync
+    # --delete` removes the old hashed assets, so if we can't invalidate
+    # afterwards, cached index.html keeps pointing at deleted files (unstyled /
+    # blank SPA until the 1h TTL expires). Needs cloudfront:ListDistributions.
+    bucket="${PROJECT}-frontend-${env}"
+    dist_id="$(aws cloudfront list-distributions \
+      --query "DistributionList.Items[?Origins.Items[?Id=='S3-${bucket}']].Id | [0]" \
+      --output text)"
+    if [ -z "$dist_id" ] || [ "$dist_id" = "None" ]; then
+      echo "ERROR: no CloudFront distribution found with origin S3-${bucket}." >&2
+      echo "       Refusing to sync without being able to invalidate the cache." >&2
+      exit 1
+    fi
+    echo "  CloudFront distribution: $dist_id"
+
     echo "Fetching API URL from SSM..."
     # NB: assign on its own line. `export VAR="$(cmd)"` would mask a failing/empty
     # command substitution from `set -e` (export itself exits 0), letting an empty
@@ -320,22 +335,14 @@ deploy-ui env:
       exit 1
     fi
 
-    bucket="${PROJECT}-frontend-${env}"
     echo "Deploying UI to s3://$bucket..."
     aws s3 sync dist "s3://$bucket" --delete --quiet
 
-    dist_id="$(aws cloudfront list-distributions \
-      --query "DistributionList.Items[?Origins.Items[?Id=='S3-${bucket}']].Id | [0]" \
-      --output text)"
-    if [ -n "$dist_id" ] && [ "$dist_id" != "None" ]; then
-      aws cloudfront create-invalidation \
-        --distribution-id "$dist_id" \
-        --paths "/*" \
-        --output text --query 'Invalidation.Id'
-      echo "OK: CloudFront invalidation created for $dist_id"
-    else
-      echo "Warning: could not find CloudFront distribution for $bucket"
-    fi
+    aws cloudfront create-invalidation \
+      --distribution-id "$dist_id" \
+      --paths "/*" \
+      --output text --query 'Invalidation.Id'
+    echo "OK: CloudFront invalidation created for $dist_id"
 
     echo ""
     echo "Deploy complete: ui → $env"
