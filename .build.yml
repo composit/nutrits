@@ -1,4 +1,4 @@
-image: alpine/edge
+image: alpine/3.24  # pinned: alpine/edge breaks when py3-awscrt (aws-cli dep) lags aws-c-http soname bumps
 packages:
   - go
   - zip
@@ -45,15 +45,16 @@ tasks:
         changed="(initial)"
       fi
 
-      # server/ change → server lambda
+      # server/ change → server lambda. A .build.yml change redeploys
+      # everything so a pipeline fix also ships whatever a failed run missed.
       if echo "$changed" | grep -q '(initial)' ||
-         echo "$changed" | grep -qE '^server/'; then
+         echo "$changed" | grep -qE '^(server/|\.build\.yml$)'; then
         touch ~/.build-server
       fi
 
       # ui/ → frontend
       if echo "$changed" | grep -q '(initial)' ||
-         echo "$changed" | grep -qE '^ui/'; then
+         echo "$changed" | grep -qE '^(ui/|\.build\.yml$)'; then
         touch ~/.build-ui
       fi
 
