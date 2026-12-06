@@ -304,7 +304,7 @@ func buildHandler(ctx context.Context, logger *slog.Logger) (*handler, error) {
 
 	router := nutrition.NewRouter(nutrition.RouterConfig{
 		USDA: usda.NewClient(usda.Config{APIKey: usdaKey}),
-		OFF:  off.NewClient(off.Config{}),
+		OFF:  off.NewClient(off.Config{Contact: os.Getenv("OFF_CONTACT")}),
 		FS:   fatsecret.NewClient(fatsecret.Config{ClientID: fsClientID, ClientSecret: fsClientSecret, APIBaseURL: apiBase, OAuthBaseURL: oauthBase}),
 	})
 

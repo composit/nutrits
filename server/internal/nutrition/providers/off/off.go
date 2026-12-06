@@ -20,8 +20,9 @@ const (
 	DefaultProductBaseURL = "https://world.openfoodfacts.org"
 	// DefaultSearchBaseURL is the modern text-search endpoint.
 	DefaultSearchBaseURL = "https://search.openfoodfacts.org"
-	// UserAgent identifies us politely per OFF guidelines.
-	UserAgent = "nutrits-nutrition-mcp/1"
+	// BaseUserAgent identifies us politely per OFF guidelines. A contact is
+	// appended when Config.Contact is set.
+	BaseUserAgent = "nutrits-nutrition-mcp/1"
 )
 
 // Config controls a Client.
@@ -29,12 +30,16 @@ type Config struct {
 	ProductBaseURL string
 	SearchBaseURL  string
 	Timeout        time.Duration
+	// Contact (e.g. an email address) is appended to the User-Agent, as OFF
+	// asks API clients to provide. Optional.
+	Contact string
 }
 
 // Client talks to OFF.
 type Client struct {
-	cfg  Config
-	http *http.Client
+	cfg       Config
+	http      *http.Client
+	userAgent string
 }
 
 // NewClient builds a Client. Timeouts and base URLs default if zero.
@@ -48,7 +53,11 @@ func NewClient(cfg Config) *Client {
 	if cfg.Timeout == 0 {
 		cfg.Timeout = 1500 * time.Millisecond
 	}
-	return &Client{cfg: cfg, http: &http.Client{Timeout: cfg.Timeout}}
+	ua := BaseUserAgent
+	if c := strings.TrimSpace(cfg.Contact); c != "" {
+		ua += " (" + c + ")"
+	}
+	return &Client{cfg: cfg, http: &http.Client{Timeout: cfg.Timeout}, userAgent: ua}
 }
 
 type rawProductResp struct {
@@ -139,7 +148,7 @@ func (c *Client) do(ctx context.Context, logger *slog.Logger, fullURL string, ou
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", UserAgent)
+	req.Header.Set("User-Agent", c.userAgent)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return err

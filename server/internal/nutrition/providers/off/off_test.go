@@ -91,6 +91,35 @@ func TestBarcode_Hit(t *testing.T) {
 	}
 }
 
+func TestUserAgent(t *testing.T) {
+	t.Parallel()
+	body := mustRead(t, "testdata/barcode_notfound.json")
+	for _, tc := range []struct {
+		name, contact, want string
+	}{
+		{"no contact", "", off.BaseUserAgent},
+		{"blank contact", "  ", off.BaseUserAgent},
+		{"with contact", "ops@example.org", off.BaseUserAgent + " (ops@example.org)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var got string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				got = r.Header.Get("User-Agent")
+				_, _ = w.Write(body)
+			}))
+			t.Cleanup(srv.Close)
+			c := off.NewClient(off.Config{ProductBaseURL: srv.URL, Timeout: time.Second, Contact: tc.contact})
+			if _, err := c.LookupBarcode(context.Background(), quietLogger(), "000000000000"); err != nil {
+				t.Fatalf("LookupBarcode: %v", err)
+			}
+			if got != tc.want {
+				t.Errorf("User-Agent=%q want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestBarcode_NotFound(t *testing.T) {
 	t.Parallel()
 	body := mustRead(t, "testdata/barcode_notfound.json")
